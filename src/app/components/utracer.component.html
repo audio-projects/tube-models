@@ -266,14 +266,14 @@
               </div>
 
               <div class="section-body">
-                <!-- Idle State -->
-                @if (state === 'idle') {
-                  <div class="visualization-placeholder">
+                  <div class="visualization-placeholder" [hidden]="state !== 'idle' || chart">
                     <i class="bi bi-activity display-1 text-muted"></i>
                     <p class="mt-3 text-muted">Measurement data will appear here</p>
                     <small class="text-muted">Configure setup and start measurement to begin</small>
                   </div>
-                }
+                  <div class="chart-container" style="position: relative; height: 100%; min-height: 400px;" [hidden]="state === 'idle' && !chart">
+                    <canvas #chartCanvas></canvas>
+                  </div>
 
                 <!-- Heating State -->
                 @if (state === 'heating') {

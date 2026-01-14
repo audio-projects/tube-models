@@ -6,7 +6,7 @@ import {
     Input,
     Output
 } from '@angular/core';
-import { File as TubeFile } from '../files';
+import { File as TubeFile, Series, Point } from '../files';
 import { FormsModule } from '@angular/forms';
 import { AdcData, Averaging, Compliance, CurrentGain, UTracerService } from '../services/utracer.service';
 import { ToastService } from '../services/toast.service';
@@ -15,6 +15,10 @@ import { UTracerSetupComponent } from './utracer-setup.component';
 import { UTracerDebugComponent } from './utracer-debug.component';
 import { UTracerReaderService } from '../services/utracer-reader.service';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Chart, ChartConfiguration, registerables } from 'chart.js';
+import { ElementRef, ViewChild, AfterViewInit } from '@angular/core';
+
+Chart.register(...registerables);
 
 interface MeasurementConfig {
     type: string;
@@ -56,6 +60,10 @@ export class UTracerComponent {
     @Output() fileImported = new EventEmitter<TubeFile>();
     @Output() closed = new EventEmitter<void>();
     @Input() tube: TubeInformation | null = null;
+    @ViewChild('chartCanvas') chartCanvas!: ElementRef<HTMLCanvasElement>;
+
+    chart: Chart | null = null;
+    file: TubeFile | null = null;
 
     private uTracerService = inject(UTracerService);
     private uTracerReaderService = inject(UTracerReaderService);
@@ -454,8 +462,20 @@ export class UTracerComponent {
             // check reader service state and we have adc data
             if (this.uTracerReaderService.state === 'ready' && this.adcData) {
                 try {
+                    // Start aggregation
+                    this.initFile();
+                    this.initChart();
                     // loop series
                     for (const seriesValue of this.discreteValuesArray) {
+                        // start new series
+                        const series: Series = { points: [] as Point[] };
+                        // set series values
+                        for (const name of this.currentConfig.seriesParam.name || [])
+                            (series as Record<string, any>)[name] = seriesValue;
+                        // add to file
+                        this.file?.series.push(series);
+                        // add dataset to chart
+                        this.addSeriesToChart(series, this.file?.series.length ? this.file.series.length - 1 : 0);
                         // swept value
                         let sweptValue = this.sweptMin;
                         // adc data
@@ -466,6 +486,24 @@ export class UTracerComponent {
                             const point = this.createMeasurementPoint(seriesValue, sweptValue);
                             // measure currents at point
                             adcData = await this.uTracerReaderService.measure(adcData.positivePowerSupplyVoltage, this.averaging, point.ep, point.es, point.eg, point.eh);
+                            // update data if valid
+                            if (adcData) {
+                                // create point with results
+                                const resultPoint: Point = {
+                                    // initial values
+                                    ...point,
+                                    // measured voltages
+                                    ep: adcData.plateVoltage,
+                                    es: this.currentConfig.category === 'triode' ? 0 : adcData.screenVoltage,
+                                    // measured currents
+                                    ip: adcData.plateCurrent,
+                                    is: this.currentConfig.category === 'triode' ? 0 : adcData.screenCurrent,
+                                };
+                                // add to series
+                                series.points.push(resultPoint);
+                                // update chart
+                                this.addPointToChart(resultPoint, this.file?.series.length ? this.file.series.length - 1 : 0);
+                            }
                             // increase swept value
                             if (this.sweptLogarithmic) {
                                 // logarithmic step
@@ -481,6 +519,13 @@ export class UTracerComponent {
                                 sweptValue = Math.min(this.sweptMin + ((this.sweptMax - this.sweptMin) / this.sweptSteps) * step, this.sweptMax);
                             }
                         }
+                    }
+                    // Measurement complete
+                    if (this.file) {
+                        // show success
+                        this.toastService.success('Measurement complete!');
+                        // emit file
+                        this.fileImported.emit(this.file);
                     }
                 }
                 finally {
@@ -561,5 +606,157 @@ export class UTracerComponent {
 
     closeSetup() {
         this.showSetupModal = false;
+    }
+
+    private initFile() {
+        // check config
+        if (!this.currentConfig) 
+            return;
+            
+        // init file
+        this.file = {
+            name: `Measurement ${new Date().toLocaleTimeString()}`,
+            measurementType: this.currentConfig.type,
+            measurementTypeLabel: this.currentConfig.label,
+            series: [],
+            egOffset: 0
+        };
+    }
+
+    private initChart() {
+        // checks
+        if (!this.chartCanvas || !this.currentConfig) 
+            return;
+
+        // destroy existing chart
+        if (this.chart) {
+            this.chart.destroy();
+        }
+
+        // chart config
+        const config: ChartConfiguration = {
+            type: 'scatter',
+            data: { datasets: [] },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: this.currentConfig.label
+                    },
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                },
+                scales: {
+                    x: {
+                        type: this.sweptLogarithmic ? 'logarithmic' : 'linear',
+                        position: 'bottom',
+                        title: {
+                            display: true,
+                            text: `${this.currentConfig.sweptParam.symbol} (${this.currentConfig.sweptParam.description})`
+                        }
+                    },
+                    y: {
+                        type: 'linear',
+                        position: 'left',
+                        title: {
+                            display: true,
+                            text: 'Current (mA)'
+                        }
+                    }
+                }
+            }
+        };
+
+        // create chart
+        this.chart = new Chart(this.chartCanvas.nativeElement, config);
+    }
+
+    private addSeriesToChart(series: Series, index: number) {
+        // check chart and config
+        if (!this.chart || !this.currentConfig) 
+            return;
+
+        // colors
+        const colors = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40', '#FF6384', '#C9CBCF', '#4BC0C0', '#FF6384'];
+        const color = colors[index % colors.length];
+
+        // Series label
+        let label = 'Series';
+        if (series.eg !== undefined) 
+            label = `Vg=${series.eg}V`;
+        if (series.ep !== undefined) 
+            label = `Va=${series.ep}V`;
+        if (series.es !== undefined) 
+            label = `Vs=${series.es}V`;
+
+        // Add Ia dataset
+        if (this.currentConfig.measuredCurrents.ia) {
+            this.chart.data.datasets.push({
+                label: `${label} (Ia)`,
+                data: [],
+                showLine: true,
+                borderColor: color,
+                backgroundColor: color,
+                pointRadius: 2
+            });
+        }
+
+        // Add Is dataset if needed
+        if (this.currentConfig.measuredCurrents.is) {
+            this.chart.data.datasets.push({
+                label: `${label} (Is)`,
+                data: [],
+                showLine: true,
+                borderDash: [5, 5],
+                borderColor: color,
+                backgroundColor: color,
+                pointRadius: 2
+            });
+        }
+
+        // update chart
+        this.chart.update();
+    }
+
+    private addPointToChart(point: Point, seriesIndex: number) {
+        // check chart and config
+        if (!this.chart || !this.currentConfig) 
+            return;
+
+        // Determine X value (measured)
+        let x = 0;
+        const sweptName = this.currentConfig.sweptParam.name[0];
+        
+        // set x value
+        if (sweptName === 'ep') 
+            x = point.ep;
+        if (sweptName === 'eg') 
+            x = point.eg;
+        if (sweptName === 'es' && point.es) 
+            x = point.es;
+
+        // Dataset index logic:
+        // If only Ia, dataset index = seriesIndex
+        // If Ia and Is, dataset index = seriesIndex * 2 for Ia, +1 for Is
+        const hasIs = this.currentConfig.measuredCurrents.is;
+        const baseIndex = hasIs ? seriesIndex * 2 : seriesIndex;
+
+        // Add Ia point
+        if (this.currentConfig.measuredCurrents.ia) {
+            this.chart.data.datasets[baseIndex].data.push({ x, y: point.ip });
+        }
+
+        // Add Is point
+        if (hasIs && point.is !== undefined) {
+            this.chart.data.datasets[baseIndex + 1].data.push({ x, y: point.is });
+        }
+
+        // update chart
+        this.chart.update();
     }
 }
