@@ -140,7 +140,7 @@
           @if (uTracerReaderService.state === 'heating') {
             <div class="mb-0">
               <div class="progress w-100" style="height: 8px;">
-                <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" [attr.aria-valuenow]="heatingProgress || 0" aria-valuemin="0" aria-valuemax="100"[style.width.%]="heatingProgress || 0"></div>
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" [attr.aria-valuenow]="heatingProgress || 0" aria-valuemin="0" aria-valuemax="100" [style.width.%]="heatingProgress || 0"></div>
               </div>
             </div>
           }

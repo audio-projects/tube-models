@@ -52,9 +52,10 @@ const maximumHighVoltageV3p = 400;
 // negative voltage
 const maximumNegativeVoltageV3 = -50;
 
-// resistor values
-const currentSensingResistorV3 = 18.0; // R45 & R20 for v3
-const currentLimitingResistorV3 = 2.7; // R38 & R24 for v3
+// current sensing resistors R45 and R20 for v3
+const currentSensingResistorV3 = 18.0;
+// current limiting resistors R38 and R24 for v3
+const currentLimitingResistorV3 = 2.7;
 
 // scales based on the uTracer hardware design (resistors)
 const plateCurrentScale = 1000.0 * 5.0 / 1023.0 / currentSensingResistorV3;
@@ -63,11 +64,11 @@ const screenCurrentScale = 1000.0 * 5.0 / 1023.0 / currentSensingResistorV3;
 const powerSupplyVoltageDividerV3 = 1.8 / (6.8 + 1.8);
 
 // resistor voltage dividers in uTracer
-export const plateVoltageDividerV3 = 6.8 / (470.0 + 6.8); // R32/R33
-export const plateVoltageDividerV3p = 5.23 / (470.0 + 5.23); // R32/R33
-export const screenVoltageDividerV3 = 6.8 / (470.0 + 6.8); // R18/R19
-export const screenVoltageDividerV3p = 5.23 / (470.0 + 5.23); // R18/R19
-export const negativeVoltageDividerV3 = 2.0 / (47.0 + 2.0); // R3/R4
+export const plateVoltageDividerV3 = 6.8 / (470.0 + 6.8);
+export const plateVoltageDividerV3p = 5.23 / (470.0 + 5.23);
+export const screenVoltageDividerV3 = 6.8 / (470.0 + 6.8);
+export const screenVoltageDividerV3p = 5.23 / (470.0 + 5.23);
+export const negativeVoltageDividerV3 = 2.0 / (47.0 + 2.0);
 
 const adcGainLookup: number[] = [1, 2, 5, 10, 20, 50, 100, 200];
 const autoAverageLookup: number[] = [1, 1, 1, 1, 2, 2, 4, 8];
@@ -78,6 +79,12 @@ const autoAverageLookup: number[] = [1, 1, 1, 1, 2, 2, 4, 8];
 export class UTracerService {
 
     private port: SerialPort | null = null;
+    private activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    private activeWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
+    private commandQueue: Promise<void> = Promise.resolve();
+    private activeCommand: Promise<unknown> | null = null;
+    private commandDeadline: number | null = null;
+    private disconnecting = false;
 
     private settingsService = inject(SettingsService);
 
@@ -109,6 +116,7 @@ export class UTracerService {
     private _plateVoltageDivider: number = this.settingsService.get<number>('utracer.calibration.plateVoltageDivider') ?? plateVoltageDividerV3;
     private _screenVoltageDivider: number = this.settingsService.get<number>('utracer.calibration.screenVoltageDivider') ?? screenVoltageDividerV3;
     private _negativeVoltageDivider: number = this.settingsService.get<number>('utracer.calibration.negativeVoltageDivider') ?? negativeVoltageDividerV3;
+    private _debugLogging: boolean = this.settingsService.get<boolean>('utracer.debug') ?? false;
 
     /**
      * Get the uTracer hardware version ('3' or '3p')
@@ -460,6 +468,17 @@ export class UTracerService {
         this.settingsService.set('utracer.calibration.negativeVoltageDivider', value);
     }
 
+    // get serial debugging state
+    get debugLogging(): boolean {
+        return this._debugLogging;
+    }
+
+    set debugLogging(value: boolean) {
+        // set and persist value
+        this._debugLogging = value;
+        this.settingsService.set('utracer.debug', value);
+    }
+
     /**
      * Check if the Web Serial API is supported in the current browser
      * @returns true if Web Serial API is available
@@ -473,7 +492,7 @@ export class UTracerService {
      * @returns true if a port is connected
      */
     isConnected(): boolean {
-        return this.port !== null; // && this.reader !== null && this.writer !== null;
+        return this.port !== null;
     }
 
     /**
@@ -511,18 +530,189 @@ export class UTracerService {
         try {
             // check port is present
             if (this.port) {
-                // close port
-                await this.port.close();
-                // reset value
-                this.port = null;
+                // attempt bounded safe shutdown before closing
+                await this.shutdown();
+                // block new commands while closing
+                this.disconnecting = true;
+                try {
+                    // close port
+                    await this.port.close();
+                    // reset value after successful close
+                    this.port = null;
+                }
+                finally {
+                    // restore command acceptance
+                    this.disconnecting = false;
+                }
             }
         }
         catch (error) {
-            // reset value
-            this.port = null;
             // error
             return Promise.reject(new Error(`Failed to disconnect: ${error}`));
         }
+    }
+
+    async cancelActiveCommand(timeout = 500): Promise<void> {
+        // deadline for cancellation work
+        const deadline = Date.now() + timeout;
+        // capture active command
+        const activeCommand = this.activeCommand;
+        // cancel pending stream read
+        if (this.activeReader) {
+            // start read cancellation
+            const cancellation = Promise.resolve().then(() => this.activeReader!.cancel('Command cancelled')).then(() => undefined, () => undefined);
+            // wait for read cancellation
+            await this.waitFor(cancellation, Math.max(0, deadline - Date.now()));
+        }
+        // wait briefly for command to settle after read cancellation
+        if (activeCommand)
+            await this.waitFor(activeCommand.then(() => undefined, () => undefined), Math.min(250, Math.max(0, deadline - Date.now())));
+        // abort pending stream write when command is still stuck
+        const stuckCommand = this.activeCommand;
+        if (stuckCommand && this.activeWriter && typeof this.activeWriter.abort === 'function') {
+            // capture active writer
+            const activeWriter = this.activeWriter;
+            // start write abort
+            const abort = Promise.resolve().then(() => activeWriter.abort('Command cancelled')).then(() => undefined, () => undefined);
+            // wait for write abort
+            await this.waitFor(abort, Math.max(0, deadline - Date.now()));
+            // wait for command to settle after write abort
+            await this.waitFor(stuckCommand.then(() => undefined, () => undefined), Math.max(0, deadline - Date.now()));
+        }
+    }
+
+    private async waitFor(promise: Promise<void>, timeout: number): Promise<void> {
+        // skip waiting when no time remains
+        if (timeout <= 0)
+            return;
+        // timer handle
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        try {
+            // bound wait time
+            await Promise.race([
+                promise,
+                new Promise<void>(resolve => {
+                    // create timer
+                    timer = setTimeout(resolve, timeout);
+                })
+            ]);
+        }
+        finally {
+            // clear timer
+            if (timer)
+                clearTimeout(timer);
+        }
+    }
+
+    private effectiveTimeout(timeout: number): number {
+        // apply shutdown deadline while shutting down
+        if (this.commandDeadline !== null)
+            return Math.min(timeout, Math.max(0, this.commandDeadline - Date.now()));
+        // return original timeout
+        return timeout;
+    }
+
+    private runSerialCommand<T>(task: () => Promise<T>): Promise<T> {
+        // wait for previous command completion
+        const previous = this.commandQueue;
+        // execute and track command task
+        const runTask = async () => {
+            // start command task
+            const command = task();
+            // track active command
+            this.activeCommand = command;
+            try {
+                // await command result
+                return await command;
+            }
+            finally {
+                // clear active command
+                if (this.activeCommand === command)
+                    this.activeCommand = null;
+            }
+        };
+        // chain after previous command
+        const execution = previous.then(runTask, runTask);
+        // update queue tail ignoring failures
+        this.commandQueue = execution.then(() => undefined, () => undefined);
+        // return execution promise
+        return execution;
+    }
+
+    async shutdown(timeout = 1000): Promise<boolean> {
+        // skip when no port is connected
+        if (!this.isConnected())
+            return true;
+        // shutdown deadline
+        const deadline = Date.now() + timeout;
+        // track heater-off success
+        let heaterOffCompleted = false;
+        // apply deadline to serialized commands
+        this.commandDeadline = deadline;
+        // timeout handle
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        // timeout flag
+        let timedOut = false;
+        // shutdown sequence
+        const shutdownSequence = async () => {
+            // cancel active command before shutdown
+            await this.cancelActiveCommand(Math.max(0, deadline - Date.now()));
+            // skip remaining commands after timeout
+            if (Date.now() >= deadline)
+                return;
+            try {
+                // turn heater off
+                await this.setHeaterVoltage(0, 0);
+                // mark heater-off success
+                heaterOffCompleted = true;
+            }
+            catch (error) {
+                // log ignored shutdown error
+                this.debugLog('uTracer shutdown heater off failed: ', error);
+            }
+            // skip end after timeout
+            if (Date.now() >= deadline)
+                return;
+            try {
+                // end active command
+                await this.end();
+            }
+            catch (error) {
+                // log ignored shutdown error
+                this.debugLog('uTracer shutdown end failed: ', error);
+            }
+            // drain queued commands within deadline
+            await this.waitFor(this.commandQueue, Math.max(0, deadline - Date.now()));
+        };
+        try {
+            // bound shutdown time
+            await Promise.race([
+                shutdownSequence(),
+                new Promise<void>(resolve => {
+                    // create timer
+                    timer = setTimeout(() => {
+                        // mark timeout
+                        timedOut = true;
+                        // resolve wait
+                        resolve();
+                    }, timeout);
+                })
+            ]);
+            // cancel active command after timeout
+            if (timedOut) {
+                // start cancellation without blocking
+                await this.cancelActiveCommand(0);
+            }
+        }
+        finally {
+            // clear timer
+            if (timer)
+                clearTimeout(timer);
+            // reset command deadline
+            this.commandDeadline = null;
+        }
+        // return heater-off result
+        return heaterOffCompleted;
     }
 
     /**
@@ -581,9 +771,8 @@ export class UTracerService {
         if (plateVoltage < 0)
             plateVoltage = 0;
         // int value [0...1023]
-        // const value = Math.min(Math.floor((plateVoltage + positivePowerSupplyVoltage - diodeDropVoltage + darlingtonDropVoltage) *  (1023 * this.plateVoltageDivider) / (this.plateVoltageGain * 5)), 1023);
         const value = (plateVoltage + positivePowerSupplyVoltage + 1) * this.plateVoltageDivider * 1023 / (this.plateVoltageGain * 5);
-        // bytes`
+        // convert to bytes
         return this.valueTo10BitBytes(value);
     }
 
@@ -601,7 +790,6 @@ export class UTracerService {
         if (screenVoltage < 0)
             screenVoltage = 0;
         // int value [0...1023]
-        // const value = Math.min(Math.floor((screenVoltage + positivePowerSupplyVoltage - diodeDropVoltage + darlingtonDropVoltage) *  (1023 * this.screenVoltageDivider) / (this.screenVoltageGain * 5)), 1023);
         const value = (screenVoltage + positivePowerSupplyVoltage + 1) * this.screenVoltageDivider * 1023 / (this.screenVoltageGain * 5);
         // bytes
         return this.valueTo10BitBytes(value);
@@ -741,8 +929,8 @@ export class UTracerService {
     private valueTo10BitBytes(value: number): [number, number] {
         // clamp to 10-bit range
         const clamped = Math.max(0, Math.min(1023, value));
-        // split into high and low bytes (upper 6 bits zero)
-        const high = (clamped >> 8) & 0x03; // only lower 2 bits used
+        // split into high and low bytes using lower 2 bits of high byte
+        const high = (clamped >> 8) & 0x03;
         const low = clamped & 0xFF;
         // return bytes
         return [high, low];
@@ -759,6 +947,12 @@ export class UTracerService {
         return ((high & 0x03) << 8) | (low & 0xFF);
     }
 
+    private debugLog(message: string, ...args: unknown[]): void {
+        // only log when debugging is enabled
+        if (this._debugLogging)
+            console.log(message, ...args);
+    }
+
     /**
      * Read data from the serial port with a timeout
      * @param reader The readable stream reader for the serial port
@@ -768,24 +962,43 @@ export class UTracerService {
      * @private
      */
     private async read(reader: ReadableStreamDefaultReader<Uint8Array>, timeout: number): Promise<Uint8Array> {
+        // reject immediately when no time remains
+        if (timeout <= 0)
+            return Promise.reject(new Error('Failed to read from serial port: Read timeout'));
         // timer
         let timer: ReturnType<typeof setTimeout> | null = null;
+        // timeout flag
+        let timedOut = false;
+        // pending read
+        const readPromise = reader.read();
         // timeout promise
-        const timeoutPromise = new Promise<ReadableStreamReadResult<Uint8Array>>((_, reject) => {
+        const timeoutPromise = new Promise<never>((_, reject) => {
             // create timer
-            timer = setTimeout(() => reject(new Error('Read timeout')), timeout);
+            timer = setTimeout(() => {
+                // mark timeout
+                timedOut = true;
+                // reject read
+                reject(new Error('Read timeout'));
+            }, timeout);
         });
         try {
-            // apply timeout
-            const readPromise = Promise.race([reader.read(), timeoutPromise]);
-            // await read
-            const { value } = await readPromise;
+            // race read against timeout
+            const { value, done } = await Promise.race([readPromise, timeoutPromise]);
+            // reject closed stream
+            if (done)
+                throw new Error('Serial stream closed');
             // return data
             return value || new Uint8Array([]);
         }
         catch (error) {
-            // return rejected promise
-            return Promise.reject(new Error(`Failed to read from serial port: ${error}`));
+            // cancel pending read after timeout
+            if (timedOut)
+                await reader.cancel('Read timeout').catch(() => undefined);
+            // wrap error
+            if (error instanceof Error)
+                return Promise.reject(new Error(`Failed to read from serial port: ${error.message}`));
+            // wrap unknown error
+            return Promise.reject(new Error(`Failed to read from serial port: ${String(error)}`));
         }
         finally {
             // clear timer
@@ -803,19 +1016,36 @@ export class UTracerService {
      * @throws Error if not connected, invalid command length, or echo validation fails
      * @private
      */
-    private async sendCommand(command: Uint8Array): Promise<void> {
+    private sendCommand(command: Uint8Array, timeout = 10000): Promise<void> {
+        // serialize command execution
+        return this.runSerialCommand(() => this.sendCommandImmediate(command, this.effectiveTimeout(timeout)));
+    }
+
+    private async sendCommandImmediate(command: Uint8Array, timeout = 10000): Promise<void> {
         // ensure connected
         if (!this.isConnected())
             return Promise.reject(new Error('Serial port is not connected'));
         // validate command length
         if (command.length !== 9)
             return Promise.reject(new Error(`uTracer command must be 9 bytes long. Received: ${command.length} bytes.`));
+        // reject while port is closing
+        if (this.disconnecting)
+            return Promise.reject(new Error('Serial port is disconnecting'));
+        // reject expired command
+        if (timeout <= 0)
+            return Promise.reject(new Error('uTracer command timeout'));
         // reader and writer
         const reader = this.port!.readable?.getReader();
         const writer = this.port!.writable?.getWriter();
         // validate streams
         if (!reader || !writer)
             return Promise.reject(new Error('Serial port streams are not available'));
+        // track active reader
+        this.activeReader = reader;
+        // track active writer
+        this.activeWriter = writer;
+        // overall command deadline
+        const deadline = Date.now() + timeout;
 
         try {
             // command string
@@ -832,26 +1062,52 @@ export class UTracerService {
                 let echo = '';
                 // loop encoded bytes
                 for (const byte of encoded) {
+                    // remaining command time
+                    const remaining = deadline - Date.now();
+                    // check overall deadline
+                    if (remaining <= 0)
+                        return Promise.reject(new Error('uTracer command timeout'));
                     // write byte to serial port
                     await writer.write(new Uint8Array([byte]));
                     // read echo char
-                    echo += decoder.decode(await this.read(reader, 1000));
+                    echo += decoder.decode(await this.read(reader, remaining));
                 }
                 // compare echo
                 if (echo !== hex) {
                     // log command failure
-                    console.warn(`uTracer => ${commandString} (failed at byte ${hex})`);
+                    this.debugLog(`uTracer => ${commandString} (failed at byte ${hex})`);
                     // error
                     return Promise.reject(new Error(`uTracer echo validation failed. Expected: ${hex}, Received: ${echo}`));
                 }
             }
             // log command
-            console.log(`uTracer => ${commandString}`);
+            this.debugLog(`uTracer => ${commandString}`);
         }
         finally {
-            // release locks
-            reader.releaseLock();
-            writer.releaseLock();
+            // clear active reader
+            if (this.activeReader === reader)
+                this.activeReader = null;
+            // clear active writer
+            if (this.activeWriter === writer)
+                this.activeWriter = null;
+            // release reader lock
+            try {
+                // release stream lock
+                reader.releaseLock();
+            }
+            catch (error) {
+                // log ignored lock error
+                this.debugLog('uTracer reader release failed: ', error);
+            }
+            // release writer lock
+            try {
+                // release stream lock
+                writer.releaseLock();
+            }
+            catch (error) {
+                // log ignored lock error
+                this.debugLog('uTracer writer release failed: ', error);
+            }
         }
     }
 
@@ -866,19 +1122,36 @@ export class UTracerService {
      * @throws Error if not connected, invalid command/response, or timeout occurs
      * @private
      */
-    private async sendCommandWithResponse(command: Uint8Array, averaging: Averaging = 0x40, timeout = 10000): Promise<AdcData> {
+    private sendCommandWithResponse(command: Uint8Array, averaging: Averaging = 0x40, timeout = 10000): Promise<AdcData> {
+        // serialize command execution
+        return this.runSerialCommand(() => this.sendCommandWithResponseImmediate(command, averaging, this.effectiveTimeout(timeout)));
+    }
+
+    private async sendCommandWithResponseImmediate(command: Uint8Array, averaging: Averaging = 0x40, timeout = 10000): Promise<AdcData> {
         // ensure connected
         if (!this.isConnected())
             return Promise.reject(new Error('Serial port is not connected'));
         // validate command length
         if (command.length !== 9)
             return Promise.reject(new Error(`uTracer command must be 9 bytes long. Received: ${command.length} bytes.`));
+        // reject while port is closing
+        if (this.disconnecting)
+            return Promise.reject(new Error('Serial port is disconnecting'));
+        // reject expired command
+        if (timeout <= 0)
+            return Promise.reject(new Error('uTracer command response timeout'));
         // reader and writer
         const reader = this.port!.readable?.getReader();
         const writer = this.port!.writable?.getWriter();
         // validate streams
         if (!reader || !writer)
             return Promise.reject(new Error('Serial port streams are not available'));
+        // track active reader
+        this.activeReader = reader;
+        // track active writer
+        this.activeWriter = writer;
+        // overall command response deadline
+        const deadline = Date.now() + timeout;
 
         try {
             // command string
@@ -896,15 +1169,20 @@ export class UTracerService {
                 const encoded = encoder.encode(hex);
                 // loop encoded bytes
                 for (const byte of encoded) {
+                    // remaining command time
+                    const remaining = deadline - Date.now();
+                    // check overall deadline
+                    if (remaining <= 0)
+                        return Promise.reject(new Error('uTracer command response timeout'));
                     // write byte to serial port
                     await writer.write(new Uint8Array([byte]));
                     // read echo char
-                    commandResponse += decoder.decode(await this.read(reader, timeout));
+                    commandResponse += decoder.decode(await this.read(reader, remaining));
                 }
                 // compare echo
                 if (commandResponse.substring(commandResponsePointer, commandResponsePointer + 2) !== hex) {
                     // log command failure
-                    console.log(`uTracer => ${commandString} (failed at byte ${hex})`);
+                    this.debugLog(`uTracer => ${commandString} (failed at byte ${hex})`);
                     // error
                     return Promise.reject(new Error(`uTracer echo validation failed. Expected: ${hex}, Received: ${commandResponse.substring(commandResponsePointer, commandResponsePointer + 2)}`));
                 }
@@ -912,56 +1190,64 @@ export class UTracerService {
                 commandResponsePointer += 2;
             }
             // log command
-            console.log(`uTracer => ${commandString}`);
+            this.debugLog(`uTracer => ${commandString}`);
             // remove echo from response
             commandResponse = commandResponse.substring(commandResponsePointer);
             // read data
             while (commandResponse.length < 38) {
-                // read data, wait timeout milliseconds per read
-                const data = await this.read(reader, timeout);
+                // remaining command time
+                const remaining = deadline - Date.now();
+                // check overall deadline
+                if (remaining <= 0)
+                    return Promise.reject(new Error('uTracer command response timeout'));
+                // read data
+                const data = await this.read(reader, remaining);
                 // append data
                 commandResponse += decoder.decode(data);
             }
             // log data
-            console.log(`uTracer <= ${commandResponse}`);
+            this.debugLog(`uTracer <= ${commandResponse}`);
+            // validate response shape
+            if (!/^[0-9A-F]{38}$/.test(commandResponse))
+                return Promise.reject(new Error(`uTracer response invalid. Expected 38 hexadecimal characters, Received ${commandResponse.length} characters: ${commandResponse}`));
             // response
-            const response = commandResponse.match(/.{1,2}/g)?.map(byteStr => parseInt(byteStr, 16)) ?? [];
+            const response = commandResponse.match(/.{2}/g)?.map(byteStr => parseInt(byteStr, 16)) ?? [];
             // validate response length
             if (response.length !== 19)
                 return Promise.reject(new Error(`uTracer response length invalid. Expected: 19 bytes, Received: ${response.length} bytes.`));
-            // ADC data
+            // adc data
             const adcData: AdcData = {
                 status: response[0],
                 plateCurrentBytes: [response[1], response[2]],
                 plateCurrentValue: this.bytesTo10BitValue(response[1], response[2]),
-                plateCurrent: 0, // to be calculated later
+                plateCurrent: 0,
                 plateCurrentRawBytes: [response[3], response[4]],
                 plateCurrentRawValue: this.bytesTo10BitValue(response[3], response[4]),
-                plateCurrentRaw: 0, // to be calculated later
+                plateCurrentRaw: 0,
                 screenCurrentBytes: [response[5], response[6]],
                 screenCurrentValue: this.bytesTo10BitValue(response[5], response[6]),
-                screenCurrent: 0, // to be calculated later
+                screenCurrent: 0,
                 screenCurrentRawBytes: [response[7], response[8]],
                 screenCurrentRawValue: this.bytesTo10BitValue(response[7], response[8]),
-                screenCurrentRaw: 0, // to be calculated later
+                screenCurrentRaw: 0,
                 plateVoltageBytes: [response[9], response[10]],
                 plateVoltageValue: this.bytesTo10BitValue(response[9], response[10]),
-                plateVoltage: 0, // to be calculated later
+                plateVoltage: 0,
                 screenVoltageBytes: [response[11], response[12]],
                 screenVoltageValue: this.bytesTo10BitValue(response[11], response[12]),
-                screenVoltage: 0, // to be calculated later
+                screenVoltage: 0,
                 positivePowerSupplyVoltageBytes: [response[13], response[14]],
                 positivePowerSupplyVoltageValue: this.bytesTo10BitValue(response[13], response[14]),
-                positivePowerSupplyVoltage: 0, // to be calculated later
+                positivePowerSupplyVoltage: 0,
                 negativePowerSupplyVoltageBytes: [response[15], response[16]],
                 negativePowerSupplyVoltageValue: this.bytesTo10BitValue(response[15], response[16]),
-                negativePowerSupplyVoltage: 0, // to be calculated later
+                negativePowerSupplyVoltage: 0,
                 plateCurrentGainValue: response[17],
-                plateCurrentGain: 0, // to be calculated later
+                plateCurrentGain: 0,
                 screenCurrentGainValue: response[18],
-                screenCurrentGain: 0, // to be calculated later
-                plateCurrentAverage: 0, // to be calculated later
-                screenCurrentAverage: 0, // to be calculated later
+                screenCurrentGain: 0,
+                plateCurrentAverage: 0,
+                screenCurrentAverage: 0,
             };
             // calculated values (primary)
             adcData.plateCurrentGain = this.readGain(adcData.plateCurrentGainValue);
@@ -978,14 +1264,35 @@ export class UTracerService {
             adcData.plateCurrentRaw = this.readPlateCurrentRaw(adcData, averaging);
             adcData.screenCurrentRaw = this.readScreenCurrentRaw(adcData, averaging);
             // log response
-            console.log('uTracer <= ', adcData);
+            this.debugLog('uTracer <= ', adcData);
             // exit
             return adcData;
         }
         finally {
-            // release locks
-            reader.releaseLock();
-            writer.releaseLock();
+            // clear active reader
+            if (this.activeReader === reader)
+                this.activeReader = null;
+            // clear active writer
+            if (this.activeWriter === writer)
+                this.activeWriter = null;
+            // release reader lock
+            try {
+                // release stream lock
+                reader.releaseLock();
+            }
+            catch (error) {
+                // log ignored lock error
+                this.debugLog('uTracer reader release failed: ', error);
+            }
+            // release writer lock
+            try {
+                // release stream lock
+                writer.releaseLock();
+            }
+            catch (error) {
+                // log ignored lock error
+                this.debugLog('uTracer writer release failed: ', error);
+            }
         }
     }
 

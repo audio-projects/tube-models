@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, OnDestroy } from '@angular/core';
 import { AdcData, Averaging, Compliance, CurrentGain, UTracerService } from './utracer.service';
 import { Subject } from 'rxjs';
 
@@ -8,7 +8,7 @@ interface HeaterStatus {
 }
 
 @Injectable()
-export class UTracerReaderService {
+export class UTracerReaderService implements OnDestroy {
 
     private errorSubject = new Subject<Error>();
     error$ = this.errorSubject.asObservable();
@@ -21,6 +21,10 @@ export class UTracerReaderService {
 
     private _state: 'idle' | 'initializing' | 'reading' | 'heating' | 'ready' | 'error' = 'idle';
     private _heaterOn = false;
+    private operationController: AbortController | null = null;
+    private operationAbortCleanup: (() => void) | null = null;
+    private heaterOffPromise: Promise<void> | null = null;
+    private stopPromise: Promise<void> | null = null;
 
     private uTracerService = inject(UTracerService);
 
@@ -29,16 +33,18 @@ export class UTracerReaderService {
     }
 
     async initialize(signal: AbortSignal): Promise<void> {
+        // check state
+        if (this._state !== 'idle')
+            return;
+        // link abort signal
+        const operationSignal = this.beginOperation(signal);
         try {
-            // check state
-            if (this._state !== 'idle')
-                return;
             // state
             this._state = 'initializing';
             // initial uTracer setup
             await this.uTracerService.start(0, 0x40, 0x08, 0x08);
             // check progress
-            signal.throwIfAborted();
+            operationSignal.throwIfAborted();
             // state
             this._state = 'reading';
             // ping uTracer, read data
@@ -46,13 +52,13 @@ export class UTracerReaderService {
             // emit adc data
             this.emitAdcData(adcData);
             // check progress
-            signal.throwIfAborted();
+            operationSignal.throwIfAborted();
             // state
             this._state = 'idle';
         }
-        catch(error) {
+        catch (error) {
             // check user aborted
-            if (signal.aborted) {
+            if (operationSignal.aborted) {
                 // state
                 this._state = 'idle';
                 // emit error
@@ -65,14 +71,19 @@ export class UTracerReaderService {
             // emit error
             this.emitError(new Error('Failed to initialize uTracer reader', { cause: error instanceof Error ? error : undefined }));
         }
+        finally {
+            // clear operation controller
+            this.endOperation();
+        }
     }
 
     async start(signal: AbortSignal, compliance: Compliance = 0, averaging: Averaging = 0x40, plateGain: CurrentGain = 0x08, screenGain: CurrentGain = 0x08, heaterVoltage = 0): Promise<void> {
+        // check state
+        if (this._state !== 'idle')
+            return;
+        // link abort signal
+        const operationSignal = this.beginOperation(signal);
         try {
-            // check state
-            if (this._state !== 'idle')
-                return;
-
             // state
             this._state = 'reading';
             // ping uTracer, read data
@@ -80,7 +91,7 @@ export class UTracerReaderService {
             // emit adc data
             this.emitAdcData(adcData);
             // check progress
-            signal.throwIfAborted();
+            operationSignal.throwIfAborted();
             // check we need to heat tube
             if (heaterVoltage > 0) {
                 // check heater voltage
@@ -108,7 +119,7 @@ export class UTracerReaderService {
                     // send utracer command
                     await this.uTracerService.setHeaterVoltage(adcData.positivePowerSupplyVoltage, eh);
                     // check progress
-                    signal.throwIfAborted();
+                    operationSignal.throwIfAborted();
                     // update progress
                     percentage = (it / 15) * 100;
                     // emit status
@@ -116,116 +127,247 @@ export class UTracerReaderService {
                     // wait 1 second between steps
                     await new Promise(resolve => setTimeout(resolve, 1000));
                     // check progress
-                    signal.throwIfAborted();
+                    operationSignal.throwIfAborted();
                 }
             }
             // initialize uTracer for reading
             await this.uTracerService.start(compliance, averaging, plateGain, screenGain);
             // check progress
-            signal.throwIfAborted();
+            operationSignal.throwIfAborted();
             // update state
             this._state = 'ready';
         }
         catch (error) {
+            // emit error if not aborted
+            if (!operationSignal.aborted) {
+                // emit error
+                this.emitError(new Error('Failed to start uTracer reading', { cause: error instanceof Error ? error : undefined }));
+            }
             try {
-                // emit error if not aborted
-                if (!signal.aborted) {
-                    // emit error
-                    this.emitError(new Error('Failed to start uTracer reading', { cause: error instanceof Error ? error : undefined }));
-                }
                 // shutdown heater if needed
-                if (this._state === 'heating' && heaterVoltage > 0) {
-                    // shutdown heater
-                    await this.uTracerService.setHeaterVoltage(0, 0);
-                }
+                await this.shutdownHeater();
             }
             catch (ex) {
                 // ignore errors, only log in console
                 console.error('Failed to shut down heater: ', ex);
             }
-            finally {
-                // emit status
-                this.emitHeaterStatus(0, 0);
-                // update flag
-                this._heaterOn = false;
-            }
-            // reset state
-            this._state = 'idle';
+            // reset state but keep error when heater remains on
+            this._state = this._heaterOn ? 'error' : 'idle';
+        }
+        finally {
+            // clear operation controller
+            this.endOperation();
         }
     }
 
     async measure(positivePowerSupplyVoltage: number, averaging: Averaging = 0x40, plateVoltage: number, screenVoltage: number, gridVoltage: number, heaterVoltage: number): Promise<AdcData | null> {
+        // check state
+        if (this._state !== 'ready')
+            return null;
+        // create operation signal
+        const operationSignal = this.beginOperation();
         try {
-            // check state
-            if (this._state !== 'ready')
-                return null;
             // state
             this._state = 'reading';
             // perform measurement
             const adcData = await this.uTracerService.measure(positivePowerSupplyVoltage, averaging, plateVoltage, screenVoltage, gridVoltage, heaterVoltage);
+            // check progress
+            operationSignal.throwIfAborted();
             // emit adc data
             this.emitAdcData(adcData);
             // return adc data
             return adcData;
         }
         catch (error) {
-            // emit error
-            this.emitError(new Error('Failed to read measurement from uTracer', { cause: error instanceof Error ? error : undefined }));
+            // emit error if not aborted
+            if (!operationSignal.aborted) {
+                // emit error
+                this.emitError(new Error('Failed to read measurement from uTracer', { cause: error instanceof Error ? error : undefined }));
+            }
             // no data
             return null;
         }
         finally {
-            // update state
-            this._state = 'ready';
+            // restore ready state unless stopped
+            if (this._state === 'reading' && !operationSignal.aborted)
+                this._state = 'ready';
+            // clear operation controller
+            this.endOperation();
         }
     }
 
     async read(): Promise<void> {
+        // check state
+        if (this._state !== 'idle' && this._state !== 'ready')
+            return;
         // initial state
         const initialState = this._state;
+        // create operation signal
+        const operationSignal = this.beginOperation();
         try {
-            // check state
-            if (this._state !== 'idle' && this._state !== 'ready')
-                return;
             // state
             this._state = 'reading';
             // ping uTracer, read data
             const adcData = await this.uTracerService.ping();
+            // check progress
+            operationSignal.throwIfAborted();
             // emit adc data
             this.emitAdcData(adcData);
         }
         catch (error) {
-            // emit error
-            this.emitError(new Error('Failed to read from uTracer', { cause: error instanceof Error ? error : undefined }));
+            // emit error if not aborted
+            if (!operationSignal.aborted) {
+                // emit error
+                this.emitError(new Error('Failed to read from uTracer', { cause: error instanceof Error ? error : undefined }));
+            }
         }
         finally {
-            // update state
-            this._state = initialState;
+            // restore previous state unless stopped
+            if (this._state === 'reading' && !operationSignal.aborted)
+                this._state = initialState;
+            // clear operation controller
+            this.endOperation();
         }
     }
 
     async stop(): Promise<void> {
-        // check state
-        if (this._state !== 'ready')
+        // reuse in-flight stop
+        if (this.stopPromise)
+            return this.stopPromise;
+        // nothing to stop
+        if (this._state === 'idle' && !this._heaterOn && !this.operationController)
             return;
-
+        // create stop promise
+        this.stopPromise = this.performStop();
         try {
-            // shutdown heater if required
-            if (this._heaterOn) {
-                // shutdown heater
-                await this.uTracerService.setHeaterVoltage(0, 0);
-                // update flag
-                this._heaterOn = false;
+            // await stop
+            await this.stopPromise;
+        }
+        finally {
+            // clear in-flight promise
+            this.stopPromise = null;
+        }
+    }
+
+    ngOnDestroy(): void {
+        // abort in-flight operation
+        if (this.operationController)
+            this.operationController.abort('Destroyed');
+        // run centralized shutdown
+        void this.stop();
+    }
+
+    private async performStop(): Promise<void> {
+        // abort in-flight operation
+        if (this.operationController)
+            this.operationController.abort('Stopped');
+        // prefer centralized bounded shutdown when available
+        if (typeof this.uTracerService.shutdown === 'function') {
+            // run bounded shutdown
+            const stopped = await this.uTracerService.shutdown();
+            // check heater-off result
+            if (stopped) {
+                // clear heater flag
+                if (this._heaterOn) {
+                    // update flag
+                    this._heaterOn = false;
+                    // emit status
+                    this.emitHeaterStatus(0, 0);
+                }
+                // update state
+                this._state = 'idle';
             }
+            else {
+                // emit error
+                this.emitError(new Error('Failed to stop uTracer'));
+                // keep error state when heater remains on
+                this._state = this._heaterOn ? 'error' : 'idle';
+            }
+            // exit stop
+            return;
+        }
+        // cancel active serial command when supported
+        if (typeof this.uTracerService.cancelActiveCommand === 'function')
+            await this.uTracerService.cancelActiveCommand();
+        try {
+            // turn heater off if needed
+            await this.shutdownHeater();
+            // end measurement sequence when connected
+            if (this.uTracerService.isConnected())
+                await this.uTracerService.end();
+            // update state after successful stop
+            this._state = 'idle';
         }
         catch (error) {
             // emit error
             this.emitError(new Error('Failed to stop uTracer', { cause: error instanceof Error ? error : undefined }));
+            // keep error state when heater remains on
+            this._state = this._heaterOn ? 'error' : 'idle';
         }
-        finally {
-            // update state
-            this._state = 'idle';
+    }
+
+    private async shutdownHeater(): Promise<void> {
+        // skip when heater is off
+        if (!this._heaterOn)
+            return;
+        // reuse in-flight shutdown
+        if (this.heaterOffPromise)
+            return this.heaterOffPromise;
+        // create shutdown promise
+        this.heaterOffPromise = (async () => {
+            try {
+                // shutdown heater
+                await this.uTracerService.setHeaterVoltage(0, 0);
+                // update flag
+                this._heaterOn = false;
+                // emit status
+                this.emitHeaterStatus(0, 0);
+            }
+            finally {
+                // clear in-flight promise
+                this.heaterOffPromise = null;
+            }
+        })();
+        // await shutdown
+        return this.heaterOffPromise;
+    }
+
+    private beginOperation(signal?: AbortSignal): AbortSignal {
+        // create internal controller
+        const controller = new AbortController();
+        // store controller
+        this.operationController = controller;
+        // clear previous abort cleanup
+        this.operationAbortCleanup = null;
+        // forward external aborts when present
+        if (signal) {
+            // abort handler
+            const onAbort = () => {
+                // abort internal operation
+                controller.abort(signal.reason);
+            };
+            // sync aborted signal
+            if (signal.aborted)
+                controller.abort(signal.reason);
+            else
+                signal.addEventListener('abort', onAbort, { once: true });
+            // store cleanup
+            this.operationAbortCleanup = () => signal.removeEventListener('abort', onAbort);
         }
+        // return internal signal
+        return controller.signal;
+    }
+
+    private endOperation(): void {
+        // remove external listener
+        if (this.operationAbortCleanup) {
+            // cleanup listener
+            this.operationAbortCleanup();
+            // reset cleanup
+            this.operationAbortCleanup = null;
+        }
+        // clear controller
+        this.operationController = null;
     }
 
     private emitError(error: Error) {

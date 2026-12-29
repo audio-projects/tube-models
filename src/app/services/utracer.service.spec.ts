@@ -1,62 +1,117 @@
 import {
     AdcData,
+    Averaging,
     plateVoltageDividerV3,
     plateVoltageDividerV3p,
     screenVoltageDividerV3,
     screenVoltageDividerV3p,
     UTracerService
 } from './utracer.service';
+import { SerialOptions, SerialPort } from './serial.types';
 import { SettingsService } from './settings.service';
 import { TestBed } from '@angular/core/testing';
 
-function makeAdc(override: Record<string, number | number[]> = {}): AdcData {
-    // defaults
-    const value: AdcData = {
-        status: 0,
-        plateCurrentBytes: [0, 0],
-        plateCurrentValue: 0,
-        plateCurrent: 0,
-        plateCurrentRawBytes: [0, 0],
-        plateCurrentRawValue: 0,
-        plateCurrentRaw: 0,
-        screenCurrentBytes: [0, 0],
-        screenCurrentValue: 0,
-        screenCurrent: 0,
-        screenCurrentRawBytes: [0, 0],
-        screenCurrentRawValue: 0,
-        screenCurrentRaw: 0,
-        plateVoltageBytes: [0, 0],
-        plateVoltageValue: 0,
-        plateVoltage: 0,
-        screenVoltageBytes: [0, 0],
-        screenVoltageValue: 0,
-        screenVoltage: 0,
-        positivePowerSupplyVoltageBytes: [0, 0],
-        positivePowerSupplyVoltageValue: 0,
-        positivePowerSupplyVoltage: 0,
-        negativePowerSupplyVoltageBytes: [0, 0],
-        negativePowerSupplyVoltageValue: 0,
-        negativePowerSupplyVoltage: 0,
-        plateCurrentGainValue: 0,
-        plateCurrentGain: 0,
-        screenCurrentGainValue: 0,
-        screenCurrentGain: 0,
-        plateCurrentAverage: 0,
-        screenCurrentAverage: 0
-    };
-    return { ...value, ...override } as AdcData;
+class FakeSerialPort implements SerialPort {
+    readable: ReadableStream<Uint8Array>;
+    writable: WritableStream<Uint8Array>;
+    reader = jasmine.createSpyObj<ReadableStreamDefaultReader<Uint8Array>>('reader', ['read', 'cancel', 'releaseLock']);
+    writer = jasmine.createSpyObj<WritableStreamDefaultWriter<Uint8Array>>('writer', ['write', 'releaseLock', 'abort']);
+    close = jasmine.createSpy('close').and.resolveTo();
+    openOptions: SerialOptions | null = null;
+    echoQueue: string[] = [];
+    writtenChars: string[] = [];
+    response: string;
+
+    constructor(response = '') {
+        // store response
+        this.response = response;
+        // expose mock streams
+        this.readable = { getReader: () => this.reader } as unknown as ReadableStream<Uint8Array>;
+        this.writable = { getWriter: () => this.writer } as unknown as WritableStream<Uint8Array>;
+        // return queued echo or response chars
+        this.reader.read.and.callFake(() => {
+            // take next queued char
+            const next = this.echoQueue.shift();
+            // return empty end when queue is exhausted
+            if (next === undefined)
+                return Promise.resolve({ value: new Uint8Array([]), done: true } as ReadableStreamReadResult<Uint8Array>);
+            // return queued char
+            return Promise.resolve({ value: new TextEncoder().encode(next), done: false } as ReadableStreamReadResult<Uint8Array>);
+        });
+        // echo written chars
+        this.writer.write.and.callFake((chunk: Uint8Array) => {
+            // decode written char
+            const char = new TextDecoder().decode(chunk);
+            // record command chars
+            this.writtenChars.push(char);
+            // queue echo
+            this.echoQueue.push(char);
+            // queue response after full command echo
+            if (this.writtenChars.length % 18 === 0 && this.response.length > 0)
+                this.echoQueue.push(...this.response);
+            // resolve write
+            return Promise.resolve();
+        });
+        // resolve cancellation
+        this.reader.cancel.and.returnValue(Promise.resolve());
+    }
+
+    open(options: SerialOptions): Promise<void> {
+        // store open options
+        this.openOptions = options;
+        // resolve open
+        return Promise.resolve();
+    }
+
+    get writtenText(): string {
+        // join written chars
+        return this.writtenChars.join('');
+    }
 }
 
 describe('UTracerService', () => {
 
-    const settingsService = jasmine.createSpyObj<SettingsService>('SettingsService', ['get', 'set']);
-    settingsService.get.and.returnValue(null);
-    settingsService.set.and.stub();
-
+    let baseAdcData: AdcData;
+    let settingsService: jasmine.SpyObj<SettingsService>;
     let service: UTracerService;
 
     beforeEach(() => {
-        // configure angular service
+        baseAdcData = {
+            status: 0,
+            plateCurrentBytes: [0, 0],
+            plateCurrentValue: 0,
+            plateCurrent: 0,
+            plateCurrentRawBytes: [0, 0],
+            plateCurrentRawValue: 0,
+            plateCurrentRaw: 0,
+            screenCurrentBytes: [0, 0],
+            screenCurrentValue: 0,
+            screenCurrent: 0,
+            screenCurrentRawBytes: [0, 0],
+            screenCurrentRawValue: 0,
+            screenCurrentRaw: 0,
+            plateVoltageBytes: [0, 0],
+            plateVoltageValue: 0,
+            plateVoltage: 0,
+            screenVoltageBytes: [0, 0],
+            screenVoltageValue: 0,
+            screenVoltage: 0,
+            positivePowerSupplyVoltageBytes: [0, 0],
+            positivePowerSupplyVoltageValue: 0,
+            positivePowerSupplyVoltage: 0,
+            negativePowerSupplyVoltageBytes: [0, 0],
+            negativePowerSupplyVoltageValue: 0,
+            negativePowerSupplyVoltage: 0,
+            plateCurrentGainValue: 0,
+            plateCurrentGain: 0,
+            screenCurrentGainValue: 0,
+            screenCurrentGain: 0,
+            plateCurrentAverage: 0,
+            screenCurrentAverage: 0
+        };
+        settingsService = jasmine.createSpyObj<SettingsService>('SettingsService', ['get', 'set']);
+        settingsService.get.and.returnValue(null);
+        settingsService.set.and.stub();
         TestBed.configureTestingModule({
             providers: [
                 UTracerService,
@@ -69,50 +124,94 @@ describe('UTracerService', () => {
     describe('UTracerService.readAverage', () => {
 
         it('returns average for automatic averaging based in measured current gain', () => {
-            // act, assert
-            expect(service.readAverage(0, 0x40)).toBe(1);
-            expect(service.readAverage(1, 0x40)).toBe(1);
-            expect(service.readAverage(2, 0x40)).toBe(1);
-            expect(service.readAverage(3, 0x40)).toBe(1);
-            expect(service.readAverage(4, 0x40)).toBe(2);
-            expect(service.readAverage(5, 0x40)).toBe(2);
-            expect(service.readAverage(6, 0x40)).toBe(4);
-            expect(service.readAverage(7, 0x40)).toBe(8);
+            // arrange
+            const averaging: Averaging = 0x40;
+            // act
+            const results = [0, 1, 2, 3, 4, 5, 6, 7].map(gain => service.readAverage(gain, averaging));
+            // assert
+            expect(results).toEqual([1, 1, 1, 1, 2, 2, 4, 8]);
         });
 
         it('returns average for non automatic averaging', () => {
-            // act, assert
-            expect(service.readAverage(0, 0)).toBe(1);
-            expect(service.readAverage(0, 2)).toBe(2);
-            expect(service.readAverage(0, 4)).toBe(4);
-            expect(service.readAverage(0, 8)).toBe(8);
-            expect(service.readAverage(0, 16)).toBe(16);
-            expect(service.readAverage(0, 32)).toBe(32);
+            // act
+            const results = [0, 2, 4, 8, 16, 32].map(averaging => service.readAverage(0, averaging as Averaging));
+            // assert
+            expect(results).toEqual([1, 2, 4, 8, 16, 32]);
         });
     });
 
     describe('UTracerService.readGain', () => {
 
         it('returns gain for measured current', () => {
-            // act, assert
-            expect(service.readGain(10)).toBe(200);
-            expect(service.readGain(0)).toBe(1);
-            expect(service.readGain(1)).toBe(2);
-            expect(service.readGain(2)).toBe(5);
-            expect(service.readGain(3)).toBe(10);
-            expect(service.readGain(4)).toBe(20);
-            expect(service.readGain(5)).toBe(50);
-            expect(service.readGain(6)).toBe(100);
-            expect(service.readGain(7)).toBe(200);
+            // act
+            const results = [0, 1, 2, 3, 4, 5, 6, 7, 10].map(index => service.readGain(index));
+            // assert
+            expect(results).toEqual([1, 2, 5, 10, 20, 50, 100, 200, 200]);
         });
     });
 
+    describe('UTracerService.readPlateCurrent', () => {
+
+        it('computes calibrated plate current with gain correction', () => {
+            // arrange
+            const adc: AdcData = {
+                ...baseAdcData,
+                plateCurrentValue: 512,
+                plateCurrentGainValue: 3,
+                plateCurrentGain: 10
+            };
+            // act
+            const current = service.readPlateCurrent(adc, 0x40);
+            // assert
+            expect(current).toBeCloseTo(13.90, 2);
+        });
+
+        it('computes raw plate current without gain correction', () => {
+            // arrange
+            const adc: AdcData = {
+                ...baseAdcData,
+                plateCurrentRawValue: 512,
+                plateCurrentGainValue: 3
+            };
+            // act
+            const current = service.readPlateCurrentRaw(adc, 0x40);
+            // assert
+            expect(current).toBeCloseTo(139.02, 2);
+        });
+
+        it('computes calibrated screen current with gain correction', () => {
+            // arrange
+            const adc: AdcData = {
+                ...baseAdcData,
+                screenCurrentValue: 256,
+                screenCurrentGainValue: 2,
+                screenCurrentGain: 5
+            };
+            // act
+            const current = service.readScreenCurrent(adc, 0x40);
+            // assert
+            expect(current).toBeCloseTo(13.90, 2);
+        });
+
+        it('computes raw screen current without gain correction', () => {
+            // arrange
+            const adc: AdcData = {
+                ...baseAdcData,
+                screenCurrentRawValue: 256,
+                screenCurrentGainValue: 2
+            };
+            // act
+            const current = service.readScreenCurrentRaw(adc, 0x40);
+            // assert
+            expect(current).toBeCloseTo(69.51, 2);
+        });
+    });
 
     describe('UTracerService.readPowerSupplyVoltage', () => {
 
         it('returns 0 when ADC value is 0', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltageValue: 0});
+            const adc: AdcData = { ...baseAdcData, positivePowerSupplyVoltageValue: 0 };
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -121,7 +220,7 @@ describe('UTracerService', () => {
 
         it('returns expected max voltage for ADC=1023 using default calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltageValue: 1023});
+            const adc: AdcData = { ...baseAdcData, positivePowerSupplyVoltageValue: 1023 };
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -130,7 +229,7 @@ describe('UTracerService', () => {
 
         it('returns voltage for ADC=872 using default calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltageValue: 872});
+            const adc: AdcData = { ...baseAdcData, positivePowerSupplyVoltageValue: 872 };
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -139,7 +238,7 @@ describe('UTracerService', () => {
 
         it('returns voltage for ADC=872 using calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltageValue: 872});
+            const adc: AdcData = { ...baseAdcData, positivePowerSupplyVoltageValue: 872 };
             spyOnProperty(service, 'powerSupplyVoltageGain', 'get').and.returnValue(1.1);
             // act
             const result = service.readPowerSupplyVoltage(adc);
@@ -152,7 +251,7 @@ describe('UTracerService', () => {
 
         it('computes plate voltage when plate and power supply ADC are zero', () => {
             // arrange
-            const adc = makeAdc({ plateVoltageValue: 0, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, plateVoltageValue: 0, positivePowerSupplyVoltage: 0 };
             // act
             const result = service.readPlateVoltage(adc);
             // assert
@@ -161,7 +260,7 @@ describe('UTracerService', () => {
 
         it('computes plate voltage for max plate ADC with zero power supply ADC - V3', () => {
             // arrange
-            const adc = makeAdc({ plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 };
             spyOnProperty(service, 'plateVoltageDivider', 'get').and.returnValue(plateVoltageDividerV3);
             // act
             const result = service.readPlateVoltage(adc);
@@ -171,7 +270,7 @@ describe('UTracerService', () => {
 
         it('computes plate voltage for max plate ADC with zero power supply ADC - V3+', () => {
             // arrange
-            const adc = makeAdc({ plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 };
             spyOnProperty(service, 'plateVoltageDivider', 'get').and.returnValue(plateVoltageDividerV3p);
             // act
             const result = service.readPlateVoltage(adc);
@@ -181,7 +280,7 @@ describe('UTracerService', () => {
 
         it('computes plate voltage for plate ADC=872 and power supply voltage=20V', () => {
             // arrange
-            const adc = makeAdc({ plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
+            const adc: AdcData = { ...baseAdcData, plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 };
             // act
             const result = service.readPlateVoltage(adc);
             // assert
@@ -190,7 +289,7 @@ describe('UTracerService', () => {
 
         it('respects custom plateVoltageGain', () => {
             // arrange
-            const adc = makeAdc({ plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
+            const adc: AdcData = { ...baseAdcData, plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 };
             spyOnProperty(service, 'plateVoltageGain', 'get').and.returnValue(1.1);
             // act
             const result = service.readPlateVoltage(adc);
@@ -203,7 +302,7 @@ describe('UTracerService', () => {
 
         it('computes screen voltage when screen and power supply ADC are zero', () => {
             // arrange
-            const adc = makeAdc({ screenVoltageValue: 0, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, screenVoltageValue: 0, positivePowerSupplyVoltage: 0 };
             // act
             const result = service.readScreenVoltage(adc);
             // assert
@@ -212,7 +311,7 @@ describe('UTracerService', () => {
 
         it('computes screen voltage for max screen ADC with zero power supply ADC - V3', () => {
             // arrange
-            const adc = makeAdc({ screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 };
             spyOnProperty(service, 'screenVoltageDivider', 'get').and.returnValue(screenVoltageDividerV3);
             // act
             const result = service.readScreenVoltage(adc);
@@ -222,7 +321,7 @@ describe('UTracerService', () => {
 
         it('computes screen voltage for max screen ADC with zero power supply ADC - V3+', () => {
             // arrange
-            const adc = makeAdc({ screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
+            const adc: AdcData = { ...baseAdcData, screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 };
             spyOnProperty(service, 'screenVoltageDivider', 'get').and.returnValue(screenVoltageDividerV3p);
             // act
             const result = service.readScreenVoltage(adc);
@@ -232,7 +331,7 @@ describe('UTracerService', () => {
 
         it('computes screen voltage for screen ADC=872 and power supply voltage=20V', () => {
             // arrange
-            const adc = makeAdc({ screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
+            const adc: AdcData = { ...baseAdcData, screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 };
             // act
             const result = service.readScreenVoltage(adc);
             // assert
@@ -241,7 +340,7 @@ describe('UTracerService', () => {
 
         it('respects custom screenVoltageGain', () => {
             // arrange
-            const adc = makeAdc({ screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
+            const adc: AdcData = { ...baseAdcData, screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 };
             spyOnProperty(service, 'screenVoltageGain', 'get').and.returnValue(1.1);
             // act
             const result = service.readScreenVoltage(adc);
@@ -425,7 +524,7 @@ describe('UTracerService', () => {
         it('clamps result to max 10-bit value (1023) when voltage exceeds power supply', () => {
             // arrange
             const positivePowerSupplyVoltage = 20.0;
-            const heaterVoltage = 30.0;  // exceeds power supply
+            const heaterVoltage = 30.0;
             // act
             const result = service.calculateHeaterBytes(positivePowerSupplyVoltage, heaterVoltage);
             // assert
@@ -442,7 +541,7 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 2]);
         });
 
-        it('respects PWM scaling formula: n = 1023 * (voltage/powerSupply)^2', () => {
+        it('respects PWM scaling formula', () => {
             // arrange
             const positivePowerSupplyVoltage = 25.2;
             const heaterVoltage = 6.3;
@@ -458,10 +557,8 @@ describe('UTracerService', () => {
         it('computes bytes for zero grid voltage (boundary case)', () => {
             // arrange
             const gridVoltage = 0;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 0]);
         });
@@ -469,10 +566,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage in the first range (0 to -4V): -0.5V', () => {
             // arrange
             const gridVoltage = -0.5;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 11]);
         });
@@ -480,10 +575,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage at the -1V point', () => {
             // arrange
             const gridVoltage = -1;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 21]);
         });
@@ -491,10 +584,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage in the first range: -2V', () => {
             // arrange
             const gridVoltage = -2;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 41]);
         });
@@ -502,10 +593,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage in the first range: -3.5V', () => {
             // arrange
             const gridVoltage = -3.5;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 71]);
         });
@@ -513,10 +602,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage at the -4V boundary', () => {
             // arrange
             const gridVoltage = -4;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 81]);
         });
@@ -524,10 +611,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage in the second range (-4 to -40V): -10V', () => {
             // arrange
             const gridVoltage = -10;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 204]);
         });
@@ -535,10 +620,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage in the second range: -20V', () => {
             // arrange
             const gridVoltage = -20;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([1, 153]);
         });
@@ -546,10 +629,8 @@ describe('UTracerService', () => {
         it('computes bytes for grid voltage near maximum: -40V', () => {
             // arrange
             const gridVoltage = -40;
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([3, 50]);
         });
@@ -558,10 +639,8 @@ describe('UTracerService', () => {
             // arrange
             const gridVoltage = -2;
             spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.2);
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 50]);
         });
@@ -570,10 +649,8 @@ describe('UTracerService', () => {
             // arrange
             const gridVoltage = -10;
             spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.1);
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 225]);
         });
@@ -582,10 +659,8 @@ describe('UTracerService', () => {
             // arrange
             const gridVoltage = -0.5;
             spyOnProperty(service, 'gridSaturationVoltage', 'get').and.returnValue(0.1);
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0, 8]);
         });
@@ -594,10 +669,8 @@ describe('UTracerService', () => {
             // arrange
             const gridVoltage = -2;
             spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(100.0);
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0x03, 0xFF]);
         });
@@ -606,13 +679,391 @@ describe('UTracerService', () => {
             // arrange
             const gridVoltage = -20;
             spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(100.0);
-
             // act
             const result = service.calculateGridBytes(gridVoltage);
-
             // assert
             expect(result).toEqual([0x03, 0xFF]);
         });
     });
-});
 
+    describe('UTracerService.debugLogging', () => {
+
+        it('defaults serial logging to disabled', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            const logSpy = spyOn(console, 'log');
+            // act
+            await service.ping();
+            // assert
+            expect(service.debugLogging).toBeFalse();
+            expect(logSpy).not.toHaveBeenCalled();
+        });
+
+        it('enables serial logging and persists the setting', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            service.debugLogging = true;
+            const logSpy = spyOn(console, 'log');
+            // act
+            await service.ping();
+            // assert
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.debug', true);
+            expect(logSpy).toHaveBeenCalledWith('uTracer => 500000000000000000');
+        });
+    });
+
+    describe('UTracerService serial protocol', () => {
+
+        it('frames a command and decodes a 19-byte response', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const result = await service.ping();
+            // assert
+            expect(port.writtenText).toBe('500000000000000000');
+            expect(result.status).toBe(0);
+            expect(result.plateCurrentValue).toBe(258);
+            expect(result.plateCurrentRawValue).toBe(772);
+            expect(result.screenCurrentValue).toBe(262);
+            expect(result.screenCurrentRawValue).toBe(776);
+            expect(result.plateVoltageValue).toBe(266);
+            expect(result.screenVoltageValue).toBe(266 + 514);
+            expect(result.positivePowerSupplyVoltageValue).toBe(270);
+            expect(result.negativePowerSupplyVoltageValue).toBe(784);
+            expect(result.plateCurrentGainValue).toBe(0x11);
+            expect(result.screenCurrentGainValue).toBe(0x12);
+            expect(result.plateCurrentGain).toBe(200);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('rejects echo mismatch when response does not match the command', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.callFake(() => Promise.resolve({ value: new TextEncoder().encode('F'), done: false } as ReadableStreamReadResult<Uint8Array>));
+            // act
+            const promise = service.end();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/uTracer echo validation failed/);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('rejects non-hex response with a clear error', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F10111G');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const promise = service.ping();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/uTracer response invalid. Expected 38 hexadecimal characters/);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('rejects odd-length response with a clear error', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.callFake(() => {
+                const echo = port.echoQueue.shift();
+                if (echo !== undefined)
+                    return Promise.resolve({ value: new TextEncoder().encode(echo), done: false } as ReadableStreamReadResult<Uint8Array>);
+                return Promise.resolve({ value: new TextEncoder().encode('000102030405060708090A0B0C0D0E0F101112A'), done: false } as ReadableStreamReadResult<Uint8Array>);
+            });
+            // act
+            const promise = service.ping();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Expected 38 hexadecimal characters, Received 39 characters/);
+        });
+
+        it('cancels a timed-out read without leaving the lock held', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.callFake(() => new Promise<ReadableStreamReadResult<Uint8Array>>(() => undefined));
+            const command = new Uint8Array([0x50, 0, 0, 0, 0, 0, 0, 0, 0]);
+            // act
+            const promise = (service as unknown as { sendCommandWithResponse: (value: Uint8Array, averaging: Averaging, timeout: number) => Promise<AdcData> }).sendCommandWithResponse(command, 0x40, 20);
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Read timeout/);
+            expect(port.reader.cancel).toHaveBeenCalled();
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('enforces an overall deadline when response bytes trickle in', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let responseStarted = false;
+            port.reader.read.and.callFake(() => {
+                const echo = port.echoQueue.shift();
+                if (echo !== undefined)
+                    return Promise.resolve({ value: new TextEncoder().encode(echo), done: false } as ReadableStreamReadResult<Uint8Array>);
+                responseStarted = true;
+                return new Promise(resolve => setTimeout(() => resolve({ value: new Uint8Array([0x30]), done: false } as ReadableStreamReadResult<Uint8Array>), 5));
+            });
+            const command = new Uint8Array([0x50, 0, 0, 0, 0, 0, 0, 0, 0]);
+            // act
+            const promise = (service as unknown as { sendCommandWithResponse: (value: Uint8Array, averaging: Averaging, timeout: number) => Promise<AdcData> }).sendCommandWithResponse(command, 0x40, 30);
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/timeout/i);
+            expect(responseStarted).toBeTrue();
+        });
+
+        it('rejects a closed stream and releases locks', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.resolveTo({ value: undefined, done: true } as ReadableStreamReadResult<Uint8Array>);
+            // act
+            const promise = service.end();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Serial stream closed/);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('enforces an overall deadline when echo bytes trickle in', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.callFake(() => new Promise(resolve => setTimeout(() => {
+                const echo = port.echoQueue.shift() ?? '';
+                resolve({ value: new TextEncoder().encode(echo), done: false } as ReadableStreamReadResult<Uint8Array>);
+            }, 5)));
+            // act
+            const promise = (service as unknown as { sendCommand: (command: Uint8Array, timeout: number) => Promise<void> }).sendCommand(new Uint8Array([0x30, 0, 0, 0, 0, 0, 0, 0, 0]), 20);
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/timeout/i);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('opens the selected serial port with uTracer communication settings', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: jasmine.createSpy('requestPort').and.resolveTo(port) } });
+            // act
+            await service.connect();
+            // assert
+            expect(port.openOptions).toEqual({ baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', bufferSize: 255, flowControl: 'none' });
+            expect(service.isConnected()).toBeTrue();
+            delete (navigator as unknown as Record<string, unknown>)['serial'];
+        });
+
+        it('performs a bounded safe shutdown before closing on disconnect', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            await service.disconnect();
+            // assert
+            expect(port.writtenText).toContain('400000000000000000');
+            expect(port.writtenText).toContain('300000000000000000');
+            expect(port.close).toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
+        });
+
+        it('runs heater-off, end and close in order on disconnect', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            const order: string[] = [];
+            spyOn(service, 'setHeaterVoltage').and.callFake(() => {
+                order.push('heater-off');
+                return Promise.resolve();
+            });
+            spyOn(service, 'end').and.callFake(() => {
+                order.push('end');
+                return Promise.resolve();
+            });
+            port.close.and.callFake(() => {
+                order.push('close');
+                return Promise.resolve();
+            });
+            // act
+            await service.disconnect();
+            // assert
+            expect(order).toEqual(['heater-off', 'end', 'close']);
+        });
+
+        it('cancels a pending read and releases locks before closing on disconnect', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let markReadStarted!: () => void;
+            const readStarted = new Promise<void>(resolve => markReadStarted = resolve);
+            let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+            port.reader.read.and.callFake(() => {
+                markReadStarted();
+                return new Promise<ReadableStreamReadResult<Uint8Array>>(resolve => resolveRead = resolve);
+            });
+            port.reader.cancel.and.callFake(() => {
+                resolveRead({ value: undefined, done: true } as ReadableStreamReadResult<Uint8Array>);
+                return Promise.resolve();
+            });
+            let lockReleased = false;
+            let releasedBeforeClose = false;
+            port.reader.releaseLock.and.callFake(() => {
+                lockReleased = true;
+            });
+            port.close.and.callFake(() => {
+                releasedBeforeClose = lockReleased;
+                return Promise.resolve();
+            });
+            const pingPromise = service.ping();
+            const pingAssertion = expectAsync(pingPromise).toBeRejectedWithError(/Serial stream closed/);
+            await readStarted;
+            // act
+            const disconnectPromise = service.disconnect();
+            await expectAsync(disconnectPromise).toBeResolved();
+            // assert
+            await pingAssertion;
+            expect(port.reader.cancel).toHaveBeenCalled();
+            expect(releasedBeforeClose).toBeTrue();
+            expect(port.close).toHaveBeenCalled();
+        });
+
+        it('serializes concurrent commands on the same serial port', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const results = await Promise.all([service.ping(), service.end()]);
+            // assert
+            expect(results[0].status).toBe(0);
+            expect(port.writtenText).toBe('500000000000000000300000000000000000');
+            expect(port.reader.releaseLock).toHaveBeenCalledTimes(2);
+            expect(port.writer.releaseLock).toHaveBeenCalledTimes(2);
+        });
+
+        it('bounds shutdown and reports failure when an active command cannot be cancelled', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let markWriteStarted!: () => void;
+            const writeStarted = new Promise<void>(resolve => markWriteStarted = resolve);
+            port.writer.write.and.callFake(() => {
+                markWriteStarted();
+                return new Promise<void>(() => undefined);
+            });
+            jasmine.clock().install();
+            const pendingPing = service.ping();
+            pendingPing.catch(() => undefined);
+            await writeStarted;
+            // act
+            const shutdownPromise = service.shutdown();
+            jasmine.clock().tick(1000);
+            const completed = await shutdownPromise;
+            // assert
+            expect(completed).toBeFalse();
+            jasmine.clock().uninstall();
+        });
+
+        it('aborts a stuck active writer during disconnect and releases locks before close', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let firstWrite = true;
+            let rejectWrite!: (error: Error) => void;
+            let markWriteStarted!: () => void;
+            const writeStarted = new Promise<void>(resolve => markWriteStarted = resolve);
+            port.writer.write.and.callFake((chunk: Uint8Array) => {
+                if (firstWrite) {
+                    firstWrite = false;
+                    markWriteStarted();
+                    return new Promise<void>((_resolve, reject) => rejectWrite = reject);
+                }
+                const char = new TextDecoder().decode(chunk);
+                port.writtenChars.push(char);
+                port.echoQueue.push(char);
+                if (port.writtenChars.length % 18 === 0)
+                    port.echoQueue.push(...port.response);
+                return Promise.resolve();
+            });
+            port.writer.abort.and.callFake(() => {
+                rejectWrite(new Error('write aborted'));
+                return Promise.resolve();
+            });
+            let lockReleased = false;
+            let releasedBeforeClose = false;
+            port.writer.releaseLock.and.callFake(() => {
+                lockReleased = true;
+            });
+            port.close.and.callFake(() => {
+                releasedBeforeClose = lockReleased;
+                return Promise.resolve();
+            });
+            const pendingPing = service.ping();
+            const pingAssertion = expectAsync(pendingPing).toBeRejected();
+            await writeStarted;
+            // act
+            await service.disconnect();
+            // assert
+            await pingAssertion;
+            expect(port.writer.abort).toHaveBeenCalled();
+            expect(releasedBeforeClose).toBeTrue();
+            expect(port.close).toHaveBeenCalled();
+        });
+
+        it('resolves disconnect within the timeout when an active command cannot be cancelled', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let markWriteStarted!: () => void;
+            const writeStarted = new Promise<void>(resolve => markWriteStarted = resolve);
+            port.writer.write.and.callFake(() => {
+                markWriteStarted();
+                return new Promise<void>(() => undefined);
+            });
+            jasmine.clock().install();
+            const pendingPing = service.ping();
+            pendingPing.catch(() => undefined);
+            await writeStarted;
+            // act
+            const disconnectPromise = service.disconnect();
+            jasmine.clock().tick(1000);
+            await expectAsync(disconnectPromise).toBeResolved();
+            // assert
+            expect(port.close).toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
+            jasmine.clock().uninstall();
+        });
+
+        it('closes the port when safe shutdown exceeds the short timeout', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            const heaterSpy = spyOn(service, 'setHeaterVoltage').and.returnValue(new Promise<void>(() => undefined));
+            spyOn(service, 'end').and.resolveTo();
+            jasmine.clock().install();
+            // act
+            const disconnectPromise = service.disconnect();
+            jasmine.clock().tick(1000);
+            await expectAsync(disconnectPromise).toBeResolved();
+            // assert
+            expect(heaterSpy).toHaveBeenCalledWith(0, 0);
+            expect(port.close).toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
+            jasmine.clock().uninstall();
+        });
+
+        it('rejects disconnect when closing the port fails', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.close.and.returnValue(Promise.reject(new Error('close failed')));
+            // act
+            const promise = service.disconnect();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Failed to disconnect/);
+            expect(service.isConnected()).toBeTrue();
+        });
+    });
+});
