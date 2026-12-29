@@ -68,8 +68,8 @@ describe('DerkEPentodeModelParametersComponent', () => {
     describe('Initial state (no parameters calculated)', () => {
         beforeEach(() => {
             component.tube = { ...mockTube };
-            component.isCalculating = false;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', false);
+            fixture.componentRef.setInput('canCalculate', true);
             fixture.detectChanges();
         });
 
@@ -126,7 +126,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should disable calculate button when canCalculate is false', () => {
             // arrange
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // act
             fixture.detectChanges();
@@ -164,8 +164,8 @@ describe('DerkEPentodeModelParametersComponent', () => {
     describe('Calculating state', () => {
         beforeEach(() => {
             component.tube = { ...mockTube };
-            component.isCalculating = true;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', true);
+            fixture.componentRef.setInput('canCalculate', true);
             fixture.detectChanges();
         });
 
@@ -218,8 +218,8 @@ describe('DerkEPentodeModelParametersComponent', () => {
                 ...mockTube,
                 derkEModelParameters: { ...mockDerkEModelParameters }
             };
-            component.isCalculating = false;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', false);
+            fixture.componentRef.setInput('canCalculate', true);
 
             modelService.getDerkEModel.and.returnValue({
                 name: 'EF80_DERKE',
@@ -284,7 +284,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should disable recalculate button when calculating', () => {
             // arrange
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // act
             fixture.detectChanges();
@@ -296,7 +296,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should disable recalculate button when canCalculate is false', () => {
             // arrange
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // act
             fixture.detectChanges();
@@ -308,7 +308,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should disable reset button when calculating', () => {
             // arrange
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // act
             fixture.detectChanges();
@@ -712,13 +712,13 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should accept isCalculating input', () => {
             // act
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // assert
             expect(component.isCalculating).toBe(true);
 
             // act
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // assert
             expect(component.isCalculating).toBe(false);
@@ -726,13 +726,13 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should accept canCalculate input', () => {
             // act
-            component.canCalculate = true;
+            fixture.componentRef.setInput('canCalculate', true);
 
             // assert
             expect(component.canCalculate).toBe(true);
 
             // act
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // assert
             expect(component.canCalculate).toBe(false);
@@ -772,7 +772,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
                 ...mockTube,
                 derkEModelParameters: undefined
             };
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // act
             fixture.detectChanges();
@@ -796,7 +796,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
                     // No calculatedOn field
                 }
             };
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // act
             fixture.detectChanges();
@@ -813,7 +813,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
                 ...mockTube,
                 derkEModelParameters: { ...mockDerkEModelParameters }
             };
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             modelService.getDerkEModel.and.returnValue({
                 name: 'EF80_DERKE',
@@ -835,7 +835,7 @@ describe('DerkEPentodeModelParametersComponent', () => {
                 ...mockTube,
                 derkEModelParameters: { secondaryEmission: true }
             };
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             modelService.getDerkEModel.and.returnValue({
                 name: 'EF80_DERKE',

@@ -1,6 +1,7 @@
 import { AdcData, UTracerService } from '../services/utracer.service';
 
 import {
+    ChangeDetectorRef,
     Component,
     EventEmitter,
     inject,
@@ -29,6 +30,7 @@ export class UTracerSetupComponent implements OnInit {
     uTracerService = inject(UTracerService);
     uTracerReaderService = inject(UTracerReaderService);
     private toastService = inject(ToastService);
+    private cdr = inject(ChangeDetectorRef);
 
     uTracerVersion!: string;
 
@@ -88,11 +90,15 @@ export class UTracerSetupComponent implements OnInit {
                 // heater voltage and progress
                 this.heaterVoltage = status.voltage;
                 this.heatingProgress = status.percentage;
+                this.cdr.markForCheck();
             });
         // listen to adc data updates
         this.uTracerReaderService.adcData$
             .pipe(takeUntilDestroyed())
-            .subscribe(adcData => this.adcData = adcData);
+            .subscribe(adcData => {
+                this.adcData = adcData;
+                this.cdr.markForCheck();
+            });
     }
 
     ngOnInit() {
@@ -137,6 +143,7 @@ export class UTracerSetupComponent implements OnInit {
         finally {
             // reset abort controller
             this.abortController = null;
+            this.cdr.markForCheck();
         }
     }
 
@@ -254,10 +261,12 @@ export class UTracerSetupComponent implements OnInit {
             finally {
                 // reset abort controller
                 this.abortController = null;
+                this.cdr.markForCheck();
             }
         }
         // read adc data
         await this.uTracerReaderService.read();
+        this.cdr.markForCheck();
     }
 
     onAbort() {
@@ -307,6 +316,7 @@ export class UTracerSetupComponent implements OnInit {
     async onClose(): Promise<void> {
         // stop reader service
         await this.uTracerReaderService.stop();
+        this.cdr.markForCheck();
         // close
         this.closed.emit();
     }

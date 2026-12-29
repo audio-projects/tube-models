@@ -1,6 +1,7 @@
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
     AfterViewInit,
+    ChangeDetectorRef,
     Component,
     ElementRef,
     inject,
@@ -8,6 +9,7 @@ import {
     OnInit,
     ViewChild
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AnalyticsService } from '../services/analytics.service';
 import { AuthService } from '../services/auth.service';
 import { CommonModule } from '@angular/common';
@@ -60,6 +62,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
     private authService = inject(AuthService);
     private toastService = inject(ToastService);
     private uTracerService = inject(UTracerService);
+    private cdr = inject(ChangeDetectorRef);
+
+    constructor() {
+        // refresh ownership-dependent actions when auth state changes
+        this.authService.user$
+            .pipe(takeUntilDestroyed())
+            .subscribe(() => this.cdr.markForCheck());
+    }
 
     ngOnInit() {
         // tube id from route
@@ -123,6 +133,8 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         this.setDefaultTab(tube);
                         // track tube view event
                         this.analyticsService.logTubeView(tube.id || tubeId, tube.name);
+                        // update view after async load
+                        this.cdr.markForCheck();
                     }
                     else {
                         console.error('Tube not found');
@@ -188,6 +200,8 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         this.analyticsService.logTubeSave(savedTube.id || '', false);
                         // Navigate to edit mode after saving new tube
                         this.router.navigate(['/tube', savedTube.id]);
+                        // update view after async save
+                        this.cdr.markForCheck();
                     },
                     error: (error: unknown) => {
                         console.error('Error saving tube:', error);
@@ -204,6 +218,8 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         this.toastService.success(`Tube "${savedTube.name}" updated successfully!`);
                         // Track tube save event (update)
                         this.analyticsService.logTubeSave(savedTube.id || '', true);
+                        // update view after async update
+                        this.cdr.markForCheck();
                     },
                     error: (error: unknown) => {
                         console.error('Error updating tube:', error);
@@ -366,6 +382,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         this.uploadProgress = 10;
+        this.cdr.markForCheck();
         const totalFiles = files.length;
         let processedFiles = 0;
 
@@ -374,6 +391,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 await this.processFile(file);
                 processedFiles++;
                 this.uploadProgress = 10 + (processedFiles / totalFiles) * 80;
+                this.cdr.markForCheck();
             }
             catch (error) {
                 console.error(`Error processing file ${file.name}:`, error);
@@ -382,6 +400,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         this.uploadProgress = 100;
+        this.cdr.markForCheck();
         this.toastService.success(`Successfully processed ${processedFiles} of ${totalFiles} files.`);
 
         // Track file upload event
@@ -397,6 +416,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             if (this.fileInput) {
                 this.fileInput.nativeElement.value = '';
             }
+            this.cdr.markForCheck();
         }, 1000);
     }
 
@@ -463,6 +483,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         finally {
             this.isSerialImporting = false;
             this.serialImportProgress = '';
+            this.cdr.markForCheck();
         }
     }
 
@@ -491,6 +512,9 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 console.error('Error disconnecting from serial port:', error);
                 this.toastService.error('Error disconnecting from serial port.');
             }
+            finally {
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -506,6 +530,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 .finally(() => {
                     this.isSerialImporting = false;
                     this.serialImportProgress = '';
+                    this.cdr.markForCheck();
                 });
         }
     }
@@ -518,6 +543,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 () => {
                     this.tube!.files.splice(index, 1);
                     this.toastService.success(`File "${fileName}" removed successfully.`);
+                    this.cdr.markForCheck();
                 },
                 undefined,
                 'Remove File'
@@ -614,12 +640,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         };
                         // update flag
                         this.isCalculatingTriodeParameters = false;
+                        this.cdr.markForCheck();
                         // notify user
                         this.toastService.success('SPICE model parameters calculated successfully!', 'Calculation Complete');
                     }
                     else {
                         // update flag
                         this.isCalculatingTriodeParameters = false;
+                        this.cdr.markForCheck();
                         // notify user
                         this.toastService.error('Failed to calculate SPICE model parameters. Invalid result.', 'Calculation Failed');
                     }
@@ -629,6 +657,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 else if (result.type === 'failed') {
                     // update flag
                     this.isCalculatingTriodeParameters = false;
+                    this.cdr.markForCheck();
                     // notify user
                     this.toastService.error('Failed to calculate SPICE model parameters. Please check your measurement data.', 'Calculation Failed');
                     // end worker
@@ -645,6 +674,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 console.error('Worker error:', error);
                 // update flag
                 this.isCalculatingTriodeParameters = false;
+                this.cdr.markForCheck();
                 // notify user
                 this.toastService.error('An error occurred while calculating SPICE model parameters.', 'Calculation Error');
                 // end worker
@@ -658,6 +688,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.toastService.error('Failed to initialize calculation worker.', 'Worker Error');
             // update flag
             this.isCalculatingTriodeParameters = false;
+            this.cdr.markForCheck();
         }
     }
 
@@ -702,12 +733,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         };
                         // update flag
                         this.isCalculatingPentodeParameters = false;
+                        this.cdr.markForCheck();
                         // notify user
                         this.toastService.success('SPICE model parameters calculated successfully!', 'Calculation Complete');
                     }
                     else {
                         // update flag
                         this.isCalculatingPentodeParameters = false;
+                        this.cdr.markForCheck();
                         // notify user
                         this.toastService.error('Failed to calculate SPICE model parameters. Invalid result.', 'Calculation Failed');
                     }
@@ -717,6 +750,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 else if (result.type === 'failed') {
                     // update flag
                     this.isCalculatingPentodeParameters = false;
+                    this.cdr.markForCheck();
                     // notify user
                     this.toastService.error('Failed to calculate SPICE model parameters. Please check your measurement data.', 'Calculation Failed');
                     // end worker
@@ -733,6 +767,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 console.error('Worker error:', error);
                 // update flag
                 this.isCalculatingPentodeParameters = false;
+                this.cdr.markForCheck();
                 // notify user
                 this.toastService.error('An error occurred while calculating SPICE model parameters.', 'Calculation Error');
                 // end worker
@@ -747,6 +782,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.toastService.error('Failed to initialize calculation worker.', 'Worker Error');
             // update flag
             this.isCalculatingPentodeParameters = false;
+            this.cdr.markForCheck();
         }
     }
 
@@ -809,12 +845,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     }
                     // update flag
                     this.isCalculatingDerkParameters = false;
+                    this.cdr.markForCheck();
                     // end worker
                     worker.terminate();
                 }
                 else if (result.type === 'failed') {
                     // update flag
                     this.isCalculatingDerkParameters = false;
+                    this.cdr.markForCheck();
                     // notify user
                     this.toastService.error('Failed to calculate Derk model parameters. Please check your measurement data.', 'Calculation Failed');
                     // end worker
@@ -831,6 +869,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 console.error('Derk model worker error:', error);
                 // update flag
                 this.isCalculatingDerkParameters = false;
+                this.cdr.markForCheck();
                 // notify user
                 this.toastService.error('An error occurred while calculating Derk model parameters.', 'Calculation Error');
                 // end worker
@@ -845,6 +884,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.toastService.error('Failed to initialize Derk model calculation worker.', 'Worker Error');
             // update flag
             this.isCalculatingDerkParameters = false;
+            this.cdr.markForCheck();
         }
     }
 
@@ -907,12 +947,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     }
                     // update flag
                     this.isCalculatingDerkEParameters = false;
+                    this.cdr.markForCheck();
                     // end worker
                     worker.terminate();
                 }
                 else if (result.type === 'failed') {
                     // update flag
                     this.isCalculatingDerkEParameters = false;
+                    this.cdr.markForCheck();
                     // notify user
                     this.toastService.error('Failed to calculate Derk model parameters. Please check your measurement data.', 'Calculation Failed');
                     // end worker
@@ -929,6 +971,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 console.error('Derk model worker error:', error);
                 // update flag
                 this.isCalculatingDerkEParameters = false;
+                this.cdr.markForCheck();
                 // notify user
                 this.toastService.error('An error occurred while calculating Derk model parameters.', 'Calculation Error');
                 // end worker
@@ -943,6 +986,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.toastService.error('Failed to initialize Derk model calculation worker.', 'Worker Error');
             // update flag
             this.isCalculatingDerkEParameters = false;
+            this.cdr.markForCheck();
         }
     }
 

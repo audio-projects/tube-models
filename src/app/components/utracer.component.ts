@@ -8,6 +8,7 @@ import {
 import { Chart, ChartConfiguration, registerables } from 'chart.js';
 import { CommonModule } from '@angular/common';
 import {
+    ChangeDetectorRef,
     Component,
     EventEmitter,
     inject,
@@ -74,6 +75,7 @@ export class UTracerComponent {
     private uTracerService = inject(UTracerService);
     private uTracerReaderService = inject(UTracerReaderService);
     private toastService = inject(ToastService);
+    private cdr = inject(ChangeDetectorRef);
 
     showSetupModal = false;
 
@@ -159,11 +161,15 @@ export class UTracerComponent {
                 // heater voltage and progress
                 this.heaterVoltage = status.voltage;
                 this.heatingProgress = status.percentage;
+                this.cdr.markForCheck();
             });
         // listen to adc data updates
         this.uTracerReaderService.adcData$
             .pipe(takeUntilDestroyed())
-            .subscribe(adcData => this.adcData = adcData);
+            .subscribe(adcData => {
+                this.adcData = adcData;
+                this.cdr.markForCheck();
+            });
     }
 
     get state() {
@@ -447,6 +453,7 @@ export class UTracerComponent {
         finally {
             // reset abort controller
             this.abortController = null;
+            this.cdr.markForCheck();
         }
     }
 
@@ -590,6 +597,7 @@ export class UTracerComponent {
         finally {
             // clear abort controller
             this.abortController = null;
+            this.cdr.markForCheck();
         }
     }
 
@@ -636,6 +644,7 @@ export class UTracerComponent {
         finally {
             // nothing is running at the moment, just reset state
             this.abortController = null;
+            this.cdr.markForCheck();
         }
     }
 

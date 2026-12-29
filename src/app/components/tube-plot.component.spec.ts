@@ -4,7 +4,7 @@ import { CircuitService } from '../services/circuit.service';
 import { ModelService } from '../services/model.service';
 import { TubeInformation } from './tube-information';
 import { File as TubeFile, Series, Point } from '../files';
-import { DebugElement } from '@angular/core';
+import { ChangeDetectorRef, DebugElement } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { Chart } from 'chart.js';
 
@@ -572,7 +572,7 @@ describe('TubePlotComponent', () => {
 
         it('should display file name when file is present', () => {
             // arrange
-            component.file = mockFile;
+            fixture.componentRef.setInput('file', mockFile);
 
             // act
             fixture.detectChanges();
@@ -585,7 +585,7 @@ describe('TubePlotComponent', () => {
 
         it('should display measurement type label when file is present', () => {
             // arrange
-            component.file = mockFile;
+            fixture.componentRef.setInput('file', mockFile);
 
             // act
             fixture.detectChanges();
@@ -598,12 +598,13 @@ describe('TubePlotComponent', () => {
 
         it('should display model selection dropdown when availableModels exist', () => {
             // arrange
-            component.file = mockFile;
+            fixture.componentRef.setInput('file', mockFile);
             component.availableModels = [
                 { key: 'norman-koren-triode', name: 'Norman Koren Triode Model' }
             ];
 
             // act
+            fixture.changeDetectorRef.markForCheck();
             fixture.detectChanges();
 
             // assert
@@ -626,17 +627,18 @@ describe('TubePlotComponent', () => {
 
         it('should display circuit download button when model is selected and can generate circuit', () => {
             // arrange
-            component.file = {
+            fixture.componentRef.setInput('file', {
                 ...mockFile,
                 measurementType: 'IP_VA_VG_VH'
-            };
-            component.tube = mockTube;
+            });
+            fixture.componentRef.setInput('tube', mockTube);
             component.selectedModel = 'norman-koren-triode';
             component.availableModels = [
                 { key: 'norman-koren-triode', name: 'Norman Koren Triode Model' }
             ];
 
             // act
+            fixture.changeDetectorRef.markForCheck();
             fixture.detectChanges();
 
             // assert
@@ -646,10 +648,12 @@ describe('TubePlotComponent', () => {
 
         it('should display RMSE when modelRmse is not null', () => {
             // arrange
-            component.file = mockFile;
+            fixture.componentRef.setInput('file', mockFile);
+            fixture.detectChanges();
             component.modelRmse = 0.1234;
 
             // act
+            fixture.debugElement.injector.get(ChangeDetectorRef).markForCheck();
             fixture.detectChanges();
 
             // assert

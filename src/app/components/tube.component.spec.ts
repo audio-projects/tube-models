@@ -64,7 +64,9 @@ describe('TubeComponent', () => {
         const authServiceSpy = jasmine.createSpyObj('AuthService', [
             'isAuthenticated',
             'getCurrentUser'
-        ]);
+        ], {
+            user$: of(null)
+        });
         const analyticsServiceSpy = jasmine.createSpyObj('AnalyticsService', [
             'logTubeView',
             'logTubeSave',

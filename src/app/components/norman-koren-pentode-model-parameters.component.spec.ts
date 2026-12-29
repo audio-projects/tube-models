@@ -59,8 +59,8 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
     describe('Initial state (no parameters calculated)', () => {
         beforeEach(() => {
             component.tube = { ...mockTube };
-            component.isCalculating = false;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', false);
+            fixture.componentRef.setInput('canCalculate', true);
             fixture.detectChanges();
         });
 
@@ -92,7 +92,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should disable calculate button when canCalculate is false', () => {
             // arrange
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // act
             fixture.detectChanges();
@@ -127,8 +127,8 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
     describe('Calculating state', () => {
         beforeEach(() => {
             component.tube = { ...mockTube };
-            component.isCalculating = true;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', true);
+            fixture.componentRef.setInput('canCalculate', true);
             fixture.detectChanges();
         });
 
@@ -173,8 +173,8 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
                 ...mockTube,
                 pentodeModelParameters: { ...mockPentodeModelParameters }
             };
-            component.isCalculating = false;
-            component.canCalculate = true;
+            fixture.componentRef.setInput('isCalculating', false);
+            fixture.componentRef.setInput('canCalculate', true);
 
             modelService.getPentodeModel.and.returnValue({
                 name: 'EF80_PENTODE',
@@ -223,7 +223,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should disable recalculate button when calculating', () => {
             // arrange
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // act
             fixture.detectChanges();
@@ -235,7 +235,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should disable recalculate button when canCalculate is false', () => {
             // arrange
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // act
             fixture.detectChanges();
@@ -247,7 +247,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should disable reset button when calculating', () => {
             // arrange
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // act
             fixture.detectChanges();
@@ -451,13 +451,13 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should accept isCalculating input', () => {
             // act
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             // assert
             expect(component.isCalculating).toBe(true);
 
             // act
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // assert
             expect(component.isCalculating).toBe(false);
@@ -465,13 +465,13 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should accept canCalculate input', () => {
             // act
-            component.canCalculate = true;
+            fixture.componentRef.setInput('canCalculate', true);
 
             // assert
             expect(component.canCalculate).toBe(true);
 
             // act
-            component.canCalculate = false;
+            fixture.componentRef.setInput('canCalculate', false);
 
             // assert
             expect(component.canCalculate).toBe(false);
@@ -511,7 +511,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
                 ...mockTube,
                 pentodeModelParameters: undefined
             };
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // act
             fixture.detectChanges();
@@ -535,7 +535,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
                     // No calculatedOn field
                 }
             };
-            component.isCalculating = false;
+            fixture.componentRef.setInput('isCalculating', false);
 
             // act
             fixture.detectChanges();
@@ -552,7 +552,7 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
                 ...mockTube,
                 pentodeModelParameters: { ...mockPentodeModelParameters }
             };
-            component.isCalculating = true;
+            fixture.componentRef.setInput('isCalculating', true);
 
             modelService.getPentodeModel.and.returnValue({
                 name: 'EF80_PENTODE',

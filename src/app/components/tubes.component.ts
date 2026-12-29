@@ -1,6 +1,7 @@
 import { AuthService } from '../services/auth.service';
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -28,6 +29,17 @@ export class TubesComponent implements OnInit, OnDestroy {
     private firebaseTubeService = inject(FirebaseTubeService);
     authService = inject(AuthService);
     private toastService = inject(ToastService);
+    private cdr = inject(ChangeDetectorRef);
+
+    constructor() {
+        // update ownership-dependent UI when the user signs in or out
+        this.authService.user$
+            .pipe(takeUntilDestroyed())
+            .subscribe(() => {
+                this.filterTubes();
+                this.cdr.markForCheck();
+            });
+    }
 
     ngOnInit() {
         // Subscribe to tubes data changes from Firebase
@@ -35,6 +47,7 @@ export class TubesComponent implements OnInit, OnDestroy {
             next: (tubes: TubeInformation[]) => {
                 this.tubes = tubes;
                 this.filterTubes();
+                this.cdr.markForCheck();
             },
             error: (error: unknown) => {
                 console.error('Error loading tubes from Firebase:', error);
@@ -60,6 +73,7 @@ export class TubesComponent implements OnInit, OnDestroy {
             next: (tubes: TubeInformation[]) => {
                 this.tubes = tubes;
                 this.filterTubes();
+                this.cdr.markForCheck();
                 console.log('Tubes refreshed successfully', tubes.length);
                 this.toastService.success(`Loaded ${tubes.length} tubes from database`);
             },
@@ -183,6 +197,7 @@ export class TubesComponent implements OnInit, OnDestroy {
                 else {
                     this.toastService.error('Failed to delete tube. Please try again.');
                 }
+                this.cdr.markForCheck();
             },
             error: (error: unknown) => {
                 console.error('Error deleting tube:', error);

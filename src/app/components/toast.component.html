@@ -1,5 +1,5 @@
 <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1055;">
-    @for (toast of toasts; track toast.id) {
+    @for (toast of toasts(); track toast.id) {
     <div class="toast show border-3 shadow-lg" 
          [ngClass]="getToastClass(toast.type)"
          role="alert" 

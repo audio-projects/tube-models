@@ -78,7 +78,7 @@ describe('ToastComponent', () => {
             toastsSubject.next(toasts);
 
             // assert
-            expect(component.toasts).toEqual(toasts);
+            expect(component.toasts()).toEqual(toasts);
         });
 
         it('should receive empty toasts array initially', () => {
@@ -86,7 +86,7 @@ describe('ToastComponent', () => {
             component.ngOnInit();
 
             // assert
-            expect(component.toasts).toEqual([]);
+            expect(component.toasts()).toEqual([]);
         });
 
         it('should update toasts when new toast is added', () => {
@@ -97,8 +97,8 @@ describe('ToastComponent', () => {
             toastsSubject.next([mockToast]);
 
             // assert
-            expect(component.toasts.length).toBe(1);
-            expect(component.toasts[0]).toEqual(mockToast);
+            expect(component.toasts().length).toBe(1);
+            expect(component.toasts()[0]).toEqual(mockToast);
         });
 
         it('should update toasts when multiple toasts are added', () => {
@@ -109,8 +109,8 @@ describe('ToastComponent', () => {
             toastsSubject.next([mockToast, mockErrorToast]);
 
             // assert
-            expect(component.toasts.length).toBe(2);
-            expect(component.toasts).toEqual([mockToast, mockErrorToast]);
+            expect(component.toasts().length).toBe(2);
+            expect(component.toasts()).toEqual([mockToast, mockErrorToast]);
         });
     });
 
@@ -325,10 +325,24 @@ describe('ToastComponent', () => {
             toastsSubject.next([mockToast, mockErrorToast, mockConfirmToast]);
 
             // assert
-            expect(component.toasts.length).toBe(3);
-            expect(component.toasts[0].type).toBe('success');
-            expect(component.toasts[1].type).toBe('error');
-            expect(component.toasts[2].type).toBe('confirm');
+            expect(component.toasts().length).toBe(3);
+            expect(component.toasts()[0].type).toBe('success');
+            expect(component.toasts()[1].type).toBe('error');
+            expect(component.toasts()[2].type).toBe('confirm');
+        });
+
+        it('should render toasts in the DOM when added asynchronously', () => {
+            // arrange
+            fixture.detectChanges();
+
+            // act
+            toastsSubject.next([mockToast]);
+            fixture.detectChanges();
+
+            // assert
+            const toastElement = fixture.nativeElement.querySelector('.toast');
+            expect(toastElement).toBeTruthy();
+            expect(toastElement.textContent).toContain('Operation completed successfully');
         });
 
         it('should handle toast removal through service', () => {
