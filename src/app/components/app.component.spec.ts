@@ -176,6 +176,74 @@ describe('AppComponent', () => {
         });
     });
 
+    describe('user menu', () => {
+        it('should toggle user menu and prevent the click from bubbling', () => {
+            // arrange
+            const event = {
+                preventDefault: jasmine.createSpy('preventDefault'),
+                stopPropagation: jasmine.createSpy('stopPropagation')
+            } as unknown as Event;
+
+            // act
+            component.toggleUserMenu(event);
+
+            // assert
+            expect(component.isUserMenuOpen).toBe(true);
+            expect(event.preventDefault).toHaveBeenCalled();
+            expect(event.stopPropagation).toHaveBeenCalled();
+        });
+
+        it('should close user menu when clicking outside', () => {
+            // arrange
+            component.isUserMenuOpen = true;
+            const target = document.createElement('div');
+            const event = { target } as unknown as Event;
+
+            // act
+            component.onDocumentClick(event);
+
+            // assert
+            expect(component.isUserMenuOpen).toBe(false);
+        });
+
+        it('should keep user menu open when clicking inside', () => {
+            // arrange
+            component.isUserMenuOpen = true;
+            const target = document.createElement('div');
+            target.className = 'user-menu';
+            const event = { target } as unknown as Event;
+
+            // act
+            component.onDocumentClick(event);
+
+            // assert
+            expect(component.isUserMenuOpen).toBe(true);
+        });
+
+        it('should close user menu on escape', () => {
+            // arrange
+            component.isUserMenuOpen = true;
+
+            // act
+            component.onEscapeKey();
+
+            // assert
+            expect(component.isUserMenuOpen).toBe(false);
+        });
+
+        it('should close user menu when signing out', async () => {
+            // arrange
+            component.isUserMenuOpen = true;
+            authService.signOut.and.returnValue(Promise.resolve());
+
+            // act
+            await component.signOut();
+
+            // assert
+            expect(component.isUserMenuOpen).toBe(false);
+        });
+    });
+
     describe('Integration tests', () => {
         it('should inject AuthService', () => {
             // assert

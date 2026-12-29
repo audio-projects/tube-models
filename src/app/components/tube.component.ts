@@ -165,44 +165,57 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
+        // Check ownership when updating an existing tube
+        if (!this.isNewTube && !this.firebaseTubeService.isOwner(this.tube)) {
+            this.toastService.error('You can only update tubes that you created.');
+            return;
+        }
+
         console.log('Saving tube:', this.tube);
 
-        if (this.isNewTube) {
-            // Create new tube - remove id field for new tubes
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const { id, ...tubeData } = this.tube; // Remove ID for new tubes
-            this.firebaseTubeService.saveTube(tubeData).subscribe({
-                next: (savedTube: TubeInformation) => {
-                    console.log('Tube saved successfully:', savedTube);
-                    this.tube = savedTube;
-                    this.isNewTube = false;
-                    this.toastService.success(`Tube "${savedTube.name}" created successfully!`);
-                    // Track tube save event (new tube)
-                    this.analyticsService.logTubeSave(savedTube.id || '', false);
-                    // Navigate to edit mode after saving new tube
-                    this.router.navigate(['/tube', savedTube.id]);
-                },
-                error: (error: unknown) => {
-                    console.error('Error saving tube:', error);
-                    this.toastService.error('Error saving tube. Please try again.');
-                }
-            });
+        try {
+            if (this.isNewTube) {
+                // Create new tube - remove id field for new tubes
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                const { id, ...tubeData } = this.tube; // Remove ID for new tubes
+                this.firebaseTubeService.saveTube(tubeData).subscribe({
+                    next: (savedTube: TubeInformation) => {
+                        console.log('Tube saved successfully:', savedTube);
+                        this.tube = savedTube;
+                        this.isNewTube = false;
+                        this.toastService.success(`Tube "${savedTube.name}" created successfully!`);
+                        // Track tube save event (new tube)
+                        this.analyticsService.logTubeSave(savedTube.id || '', false);
+                        // Navigate to edit mode after saving new tube
+                        this.router.navigate(['/tube', savedTube.id]);
+                    },
+                    error: (error: unknown) => {
+                        console.error('Error saving tube:', error);
+                        this.toastService.error('Error saving tube. Please try again.');
+                    }
+                });
+            }
+            else {
+                // Update existing tube
+                this.firebaseTubeService.updateTube(this.tube).subscribe({
+                    next: (savedTube: TubeInformation) => {
+                        console.log('Tube updated successfully:', savedTube);
+                        this.tube = savedTube;
+                        this.toastService.success(`Tube "${savedTube.name}" updated successfully!`);
+                        // Track tube save event (update)
+                        this.analyticsService.logTubeSave(savedTube.id || '', true);
+                    },
+                    error: (error: unknown) => {
+                        console.error('Error updating tube:', error);
+                        this.toastService.error('Error updating tube. Please try again.');
+                    }
+                });
+            }
         }
-        else {
-            // Update existing tube
-            this.firebaseTubeService.updateTube(this.tube).subscribe({
-                next: (savedTube: TubeInformation) => {
-                    console.log('Tube updated successfully:', savedTube);
-                    this.tube = savedTube;
-                    this.toastService.success(`Tube "${savedTube.name}" updated successfully!`);
-                    // Track tube save event (update)
-                    this.analyticsService.logTubeSave(savedTube.id || '', true);
-                },
-                error: (error: unknown) => {
-                    console.error('Error updating tube:', error);
-                    this.toastService.error('Error updating tube. Please try again.');
-                }
-            });
+        catch (error) {
+            // handle synchronous errors thrown by the service (auth/ownership checks)
+            console.error('Error saving tube:', error);
+            this.toastService.error('Error saving tube. Please try again.');
         }
     }
 
@@ -286,7 +299,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
      * Check if current user can save this tube
      */
     canSave(): boolean {
-        return this.authService.isAuthenticated();
+        // check user is authenticated and tube is available
+        if (!this.authService.isAuthenticated() || !this.tube)
+            return false;
+        // new tubes can be created by any authenticated user
+        if (this.isNewTube)
+            return true;
+        // existing tubes can only be updated by their owner
+        return this.firebaseTubeService.isOwner(this.tube);
     }
 
     /**

@@ -1,4 +1,4 @@
-import { Component, inject, Inject, OnInit } from '@angular/core';
+import { Component, HostListener, inject, OnInit } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { CommonModule, DOCUMENT } from '@angular/common';
 import { ToastComponent } from './toast.component';
@@ -13,8 +13,8 @@ import { AuthService } from '../services/auth.service';
 export class AppComponent implements OnInit {
     title = 'tube-models';
     authService = inject(AuthService);
-
-    constructor(@Inject(DOCUMENT) private document: Document) {}
+    isUserMenuOpen = false;
+    private document = inject(DOCUMENT);
 
     ngOnInit(): void {
         const baseHref = this.document.querySelector('base')?.getAttribute('href') || '/';
@@ -30,7 +30,34 @@ export class AppComponent implements OnInit {
         }
     }
 
+    toggleUserMenu(event: Event): void {
+        // prevent the document click handler from immediately closing the menu
+        event.preventDefault();
+        event.stopPropagation();
+        // toggle
+        this.isUserMenuOpen = !this.isUserMenuOpen;
+    }
+
+    @HostListener('document:click', ['$event'])
+    onDocumentClick(event: Event): void {
+        // check menu is open
+        if (!this.isUserMenuOpen)
+            return;
+        // close when the click is outside the user menu
+        const target = event.target as Element | null;
+        if (!target?.closest?.('.user-menu'))
+            this.isUserMenuOpen = false;
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey(): void {
+        // close menu on escape
+        this.isUserMenuOpen = false;
+    }
+
     async signOut(): Promise<void> {
+        // close menu
+        this.isUserMenuOpen = false;
         try {
             await this.authService.signOut();
         }
