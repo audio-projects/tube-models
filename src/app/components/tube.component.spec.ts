@@ -64,7 +64,9 @@ describe('TubeComponent', () => {
         const authServiceSpy = jasmine.createSpyObj('AuthService', [
             'isAuthenticated',
             'getCurrentUser'
-        ]);
+        ], {
+            user$: of(null)
+        });
         const analyticsServiceSpy = jasmine.createSpyObj('AnalyticsService', [
             'logTubeView',
             'logTubeSave',
@@ -193,7 +195,9 @@ describe('TubeComponent', () => {
     describe('saveTube', () => {
         beforeEach(() => {
             component.tube = { ...mockTube };
+            component.isNewTube = false;
             authService.isAuthenticated.and.returnValue(true);
+            firebaseTubeService.isOwner.and.returnValue(true);
         });
 
         it('should save new tube', () => {
@@ -309,6 +313,19 @@ describe('TubeComponent', () => {
             // assert
             expect(console.error).toHaveBeenCalledWith('Error updating tube:', error);
             expect(toastService.error).toHaveBeenCalledWith('Error updating tube. Please try again.');
+        });
+
+        it('should not update a tube owned by another user', () => {
+            // arrange
+            component.isNewTube = false;
+            firebaseTubeService.isOwner.and.returnValue(false);
+
+            // act
+            component.saveTube();
+
+            // assert
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('You can only update tubes that you created.');
         });
     });
 
@@ -534,8 +551,10 @@ describe('TubeComponent', () => {
     });
 
     describe('canSave', () => {
-        it('should return true when user is authenticated', () => {
+        it('should return true when creating a new tube as an authenticated user', () => {
             // arrange
+            component.tube = { ...mockTube, id: '' };
+            component.isNewTube = true;
             authService.isAuthenticated.and.returnValue(true);
 
             // act
@@ -545,9 +564,51 @@ describe('TubeComponent', () => {
             expect(result).toBe(true);
         });
 
+        it('should return true when updating a tube owned by the user', () => {
+            // arrange
+            component.tube = { ...mockTube };
+            component.isNewTube = false;
+            authService.isAuthenticated.and.returnValue(true);
+            firebaseTubeService.isOwner.and.returnValue(true);
+
+            // act
+            const result = component.canSave();
+
+            // assert
+            expect(result).toBe(true);
+        });
+
+        it('should return false when updating a tube owned by another user', () => {
+            // arrange
+            component.tube = { ...mockTube };
+            component.isNewTube = false;
+            authService.isAuthenticated.and.returnValue(true);
+            firebaseTubeService.isOwner.and.returnValue(false);
+
+            // act
+            const result = component.canSave();
+
+            // assert
+            expect(result).toBe(false);
+        });
+
         it('should return false when user is not authenticated', () => {
             // arrange
+            component.tube = { ...mockTube };
+            component.isNewTube = true;
             authService.isAuthenticated.and.returnValue(false);
+
+            // act
+            const result = component.canSave();
+
+            // assert
+            expect(result).toBe(false);
+        });
+
+        it('should return false when tube is null', () => {
+            // arrange
+            component.tube = null;
+            authService.isAuthenticated.and.returnValue(true);
 
             // act
             const result = component.canSave();

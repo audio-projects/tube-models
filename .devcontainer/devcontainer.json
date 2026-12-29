@@ -1,7 +1,7 @@
 {
 	"name": "Node.js & TypeScript",
 
-	"image": "mcr.microsoft.com/devcontainers/typescript-node:22-bullseye",
+	"image": "mcr.microsoft.com/devcontainers/javascript-node:22",
 
 	"remoteEnv": {
 		"CHROME_BIN": "/usr/bin/chromium"
@@ -41,8 +41,7 @@
 				"github.vscode-github-actions",
 				"dbaeumer.vscode-eslint",
 				"miclo.sort-typescript-imports",
-				"donjayamanne.githistory",
-				"lucono.karma-test-explorer"
+				"donjayamanne.githistory"
 			]
 		}
 	},

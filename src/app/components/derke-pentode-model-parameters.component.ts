@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
     Component,
     EventEmitter,
@@ -13,7 +13,7 @@ import { TubeInformation } from './tube-information';
     selector: 'app-derke-pentode-model-parameters',
     templateUrl: './derke-pentode-model-parameters.component.html',
     styleUrl: './derke-pentode-model-parameters.component.scss',
-    imports: [CommonModule],
+    imports: [],
 })
 export class DerkEPentodeModelParametersComponent {
 

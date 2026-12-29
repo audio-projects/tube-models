@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { ToastService, Toast } from '../services/toast.service';
@@ -10,13 +10,13 @@ import { ToastService, Toast } from '../services/toast.service';
     imports: [CommonModule]
 })
 export class ToastComponent implements OnInit, OnDestroy {
-    toasts: Toast[] = [];
+    readonly toasts = signal<Toast[]>([]);
     private subscription: Subscription = new Subscription();
     private toastService = inject(ToastService);
 
     ngOnInit(): void {
         this.subscription = this.toastService.toasts$.subscribe(toasts => {
-            this.toasts = toasts;
+            this.toasts.set(toasts);
         });
     }
 

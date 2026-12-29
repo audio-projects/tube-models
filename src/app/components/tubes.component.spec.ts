@@ -4,9 +4,9 @@ import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../services/toast.service';
 import { TubeInformation } from './tube-information';
-import { of, throwError } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
 import { User } from '@angular/fire/auth';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 
 describe('TubesComponent', () => {
     let component: TubesComponent;
@@ -75,7 +75,9 @@ describe('TubesComponent', () => {
         const authServiceSpy = jasmine.createSpyObj('AuthService', [
             'isAuthenticated',
             'getCurrentUser'
-        ]);
+        ], {
+            user$: of(null)
+        });
         const toastServiceSpy = jasmine.createSpyObj('ToastService', [
             'success',
             'error',
@@ -90,7 +92,8 @@ describe('TubesComponent', () => {
                 { provide: FirebaseTubeService, useValue: firebaseTubeServiceSpy },
                 { provide: AuthService, useValue: authServiceSpy },
                 { provide: ToastService, useValue: toastServiceSpy },
-                { provide: ActivatedRoute, useValue: mockActivatedRoute }
+                { provide: ActivatedRoute, useValue: mockActivatedRoute },
+                provideRouter([])
             ]
         }).compileComponents();
 
@@ -104,6 +107,23 @@ describe('TubesComponent', () => {
     it('should create', () => {
         // assert
         expect(component).toBeTruthy();
+    });
+
+    describe('OnPush change detection', () => {
+        it('should update rendered tubes when Firebase emits after initial render', () => {
+            // arrange
+            const tubesSubject = new BehaviorSubject<TubeInformation[]>([]);
+            firebaseTubeService.getTubes.and.returnValue(tubesSubject.asObservable());
+            authService.isAuthenticated.and.returnValue(false);
+            fixture.detectChanges();
+
+            // act
+            tubesSubject.next(mockTubes);
+            fixture.detectChanges();
+
+            // assert
+            expect(fixture.nativeElement.textContent).toContain('ECC83');
+        });
     });
 
     describe('ngOnInit', () => {
