@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  release:
+    types:
+      - published
 
 permissions:
   contents: read
@@ -37,18 +40,22 @@ jobs:
         run: npm run build -- --configuration=production --base-href="/tube-models/"
 
       - name: Create deployment directory structure
+        if: github.event_name == 'release'
         run: |
           mv ./dist/tube-models/browser ./dist/tube-models/tube-models
 
       - name: Setup Pages
+        if: github.event_name == 'release'
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
+        if: github.event_name == 'release'
         uses: actions/upload-pages-artifact@v4
         with:
           path: './dist/tube-models/'
 
   deploy:
+    if: github.event_name == 'release'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
