@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
     Component,
     EventEmitter,
@@ -13,7 +13,7 @@ import { TubeInformation } from './tube-information';
     selector: 'app-norman-koren-pentode-model-parameters',
     templateUrl: './norman-koren-pentode-model-parameters.component.html',
     styleUrl: './norman-koren-pentode-model-parameters.component.scss',
-    imports: [CommonModule],
+    imports: [],
 })
 export class NormanKorenPentodeModelParametersComponent {
 

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { Chart, ChartConfiguration, registerables } from 'chart.js';
 import { CircuitService } from '../services/circuit.service';
-import { CommonModule } from '@angular/common';
+
 import { derkEModel } from '../workers/models/derke-model';
 import { derkEModelError } from '../workers/models/derke-model-error';
 import { derkModel } from '../workers/models/derk-model';
@@ -35,7 +35,7 @@ Chart.register(...registerables);
 @Component({
     selector: 'app-tube-plot',
     standalone: true,
-    imports: [CommonModule, FormsModule],
+    imports: [FormsModule],
     templateUrl: './tube-plot.component.html',
     styleUrl: './tube-plot.component.scss',
 })

@@ -12,14 +12,14 @@
   },
   "private": true,
   "dependencies": {
-    "@angular/common": "^20.3.15",
-    "@angular/compiler": "^20.3.15",
-    "@angular/core": "^20.3.15",
-    "@angular/fire": "^20.0.1",
-    "@angular/forms": "^20.3.15",
-    "@angular/platform-browser": "^20.3.15",
-    "@angular/platform-browser-dynamic": "^20.3.15",
-    "@angular/router": "^20.3.15",
+    "@angular/common": "^21.2.28",
+    "@angular/compiler": "^21.2.28",
+    "@angular/core": "^21.2.28",
+    "@angular/fire": "^21.0.0",
+    "@angular/forms": "^21.2.28",
+    "@angular/platform-browser": "^21.2.28",
+    "@angular/platform-browser-dynamic": "^21.2.28",
+    "@angular/router": "^21.2.28",
     "@ng-bootstrap/ng-bootstrap": "^20.0.0",
     "@popperjs/core": "^2.11.8",
     "bootstrap": "^5.3.8",
@@ -31,15 +31,15 @@
     "zone.js": "~0.16.0"
   },
   "devDependencies": {
-    "@angular/build": "^20.3.13",
-    "@angular/cli": "^20.3.13",
-    "@angular/compiler-cli": "^20.3.15",
-    "@angular/localize": "^20.3.15",
+    "@angular/build": "^21.2.34",
+    "@angular/cli": "^21.2.34",
+    "@angular/compiler-cli": "^21.2.28",
+    "@angular/localize": "^21.2.28",
     "@stylistic/eslint-plugin": "^5.6.1",
     "@types/jasmine": "~5.1.13",
-    "@typescript-eslint/eslint-plugin": "^8.48.1",
-    "@typescript-eslint/parser": "^8.49.0",
-    "angular-eslint": "^20.0.0",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
+    "angular-eslint": "^21.4.0",
     "eslint": "^9.39.2",
     "jasmine-core": "~5.13.0",
     "karma": "~6.4.4",
@@ -49,6 +49,6 @@
     "karma-jasmine-html-reporter": "~2.1.0",
     "npm-check-updates": "^19.1.2",
     "typescript": "~5.9.3",
-    "typescript-eslint": "8.48.1"
+    "typescript-eslint": "^8.79.0"
   }
 }

@@ -1,5 +1,5 @@
 import { AdcData, UTracerService } from '../services/utracer.service';
-import { CommonModule } from '@angular/common';
+
 import {
     Component,
     EventEmitter,
@@ -17,7 +17,7 @@ import { UTracerReaderService } from '../services/utracer-reader.service';
     selector: 'app-utracer-setup',
     templateUrl: './utracer-setup.component.html',
     styleUrl: './utracer-setup.component.scss',
-    imports: [CommonModule, FormsModule, UTracerDebugComponent],
+    imports: [FormsModule, UTracerDebugComponent],
     providers: [UTracerReaderService]
 })
 export class UTracerSetupComponent implements OnInit {
