@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(resource) {
+      return isSignedIn() && resource != null && resource.data.owner == request.auth.uid;
+    }
+
+    function isValidTube(data) {
+      return data != null
+          && data.name is string
+          && data.name.size() > 0
+          && data.owner is string
+          && data.type in ['Triode', 'Pentode', 'Tetrode'];
+    }
+
+    match /tubes/{tubeId} {
+      // The tube catalog is intentionally public.
+      allow read: if true;
+
+      // Any signed-in user can add a tube, but only under their own identity.
+      allow create: if isSignedIn()
+                    && isValidTube(request.resource.data)
+                    && request.resource.data.owner == request.auth.uid;
+
+      // Only the owner can edit a tube, and ownership cannot be transferred.
+      allow update: if isOwner(resource)
+                    && request.resource.data.owner == resource.data.owner
+                    && isValidTube(request.resource.data);
+
+      // Only the owner can delete a tube.
+      allow delete: if isOwner(resource);
+    }
+  }
+}

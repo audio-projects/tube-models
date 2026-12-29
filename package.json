@@ -7,6 +7,7 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "test:rules": "npx --yes firebase-tools emulators:exec --project demo-tube-models --only firestore \"node test/firestore-rules.test.mjs\"",
     "lint": "ng lint"
   },
   "private": true,
