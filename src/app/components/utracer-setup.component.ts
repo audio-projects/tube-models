@@ -24,6 +24,8 @@ export class UTracerSetupComponent implements OnInit {
 
     @Output() closed = new EventEmitter<void>();
 
+    private abortController: AbortController | null = null;
+
     uTracerService = inject(UTracerService);
     uTracerReaderService = inject(UTracerReaderService);
     private toastService = inject(ToastService);
@@ -120,7 +122,22 @@ export class UTracerSetupComponent implements OnInit {
         this.initialGrid4VoltVoltageGain = this.grid4VoltVoltageGain;
         this.initialGrid40VoltVoltageGain = this.grid40VoltVoltageGain;
         // schedule service initialization
-        setTimeout(async () => await this.uTracerReaderService.initialize(), 100);
+        setTimeout(this.initializeReader.bind(this), 100);
+    }
+
+    async initializeReader() {
+        try {
+            // create abort controller
+            this.abortController = new AbortController();
+            // signal
+            const signal = this.abortController.signal;
+            // initialize reader service
+            await this.uTracerReaderService.initialize(signal);
+        }
+        finally {
+            // reset abort controller
+            this.abortController = null;
+        }
     }
 
     onReset() {
@@ -205,20 +222,38 @@ export class UTracerSetupComponent implements OnInit {
     async onRead() {
         // check we need to configure voltages
         if (this.testGridVoltage !== 0 || this.testPlateVoltage !== 0 || this.testScreenVoltage !== 0 || this.testHeaterVoltage !== 0) {
-            // check state
-            if (this.uTracerReaderService.state === 'idle') {
-                // start heating tube
-                await this.uTracerReaderService.start(0, 0x40, 0x08, 0x08, this.testHeaterVoltage);
-            }
-            // check state is ready for measurements, we should have adc data
-            if (this.uTracerReaderService.state === 'ready' && this.adcData) {
-                // check we need to measure currents
-                if (this.testPlateVoltage !== 0 || this.testScreenVoltage !== 0 || this.testGridVoltage !== 0) {
-                    // perform measurement
-                    await this.uTracerReaderService.measure(this.adcData.positivePowerSupplyVoltage, 0x40, this.testPlateVoltage, this.testScreenVoltage, this.testGridVoltage, this.testHeaterVoltage);
-                    // exit
-                    return;
+            // create abort controller
+            this.abortController = new AbortController();
+            // signal
+            const signal = this.abortController.signal;
+
+            try {
+                // check state
+                if (this.uTracerReaderService.state === 'idle') {
+                    // start heating tube
+                    await this.uTracerReaderService.start(signal, 0, 0x40, 0x08, 0x08, this.testHeaterVoltage);
+                    // check abort signal
+                    if (signal.aborted) {
+                        // show message
+                        this.toastService.info('Measurement cancelled by user');
+                        // exit
+                        return;
+                    }
                 }
+                // check state is ready for measurements, we should have adc data
+                if (this.uTracerReaderService.state === 'ready' && this.adcData) {
+                    // check we need to measure currents
+                    if (this.testPlateVoltage !== 0 || this.testScreenVoltage !== 0 || this.testGridVoltage !== 0) {
+                        // perform measurement
+                        await this.uTracerReaderService.measure(this.adcData.positivePowerSupplyVoltage, 0x40, this.testPlateVoltage, this.testScreenVoltage, this.testGridVoltage, this.testHeaterVoltage);
+                        // exit
+                        return;
+                    }
+                }
+            }
+            finally {
+                // reset abort controller
+                this.abortController = null;
             }
         }
         // read adc data
@@ -226,8 +261,11 @@ export class UTracerSetupComponent implements OnInit {
     }
 
     onAbort() {
-        // abort current operation
-        this.uTracerReaderService.abort();
+        // check abort controller
+        if (this.abortController) {
+            // abort ongoing operation
+            this.abortController.abort('Operation aborted by user');
+        }
     }
 
     validateGridVoltage() {

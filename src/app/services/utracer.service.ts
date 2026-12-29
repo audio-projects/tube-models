@@ -993,25 +993,25 @@ export class UTracerService {
      * Calculate the averaging factor based on the ADC gain setting and averaging mode
      * Supports both automatic averaging (based on gain) and manual averaging modes.
      *
-     * @param adcCurrentGain The ADC gain setting index [0-7]
+     * @param adcCurrentGainValue The ADC gain setting index [0-7]
      * @param averaging Averaging mode: 0x40 for auto, 0x00 for 1x, or manual count (2, 4, 8, 16, 32)
      * @returns The computed averaging factor to apply to measurements
      */
-    readAverage(adcCurrentGain: number, averaging: Averaging): number {
+    readAverage(adcCurrentGainValue: number, averaging: Averaging): number {
         // average
-        return averaging === 0x40 ? autoAverageLookup[adcCurrentGain] : averaging == 0x00 ? 1 : averaging;
+        return averaging === 0x40 ? autoAverageLookup[adcCurrentGainValue] : averaging == 0x00 ? 1 : averaging;
     }
 
     /**
      * Look up the analog gain multiplier for a given ADC gain setting
      * Maps hardware gain codes to their corresponding multiplication factors.
      *
-     * @param adcCurrentGain The ADC gain setting index [0-7]
+     * @param adcCurrentGainValue The ADC gain setting index [0-7]
      * @returns The gain multiplier (1, 2, 5, 10, 20, 50, 100, or 200)
      */
-    readGain(adcCurrentGain: number): number {
+    readGain(adcCurrentGainValue: number): number {
         // gain
-        return adcCurrentGain < adcGainLookup.length ? adcGainLookup[adcCurrentGain] : adcGainLookup[adcGainLookup.length - 1];
+        return adcCurrentGainValue < adcGainLookup.length ? adcGainLookup[adcCurrentGainValue] : adcGainLookup[adcGainLookup.length - 1];
     }
 
     /**

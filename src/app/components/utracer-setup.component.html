@@ -11,7 +11,7 @@
       <div class="modal-body" style="padding-bottom: 0">
         <div class="mb-2">
             <div class="d-flex align-items-center gap-2">
-            <label class="form-label mb-0 me-2">uTracer</label>
+            <span class="form-label mb-0 me-2">uTracer</span>
             <div class="btn-group btn-group-sm" role="radiogroup" aria-label="uTracer version">
               <input type="radio" class="btn-check" name="utracerVersion" id="utracer-v3" autocomplete="off" [(ngModel)]="uTracerVersion" [value]="'3'" (change)="onVersionChange()" [disabled]="!adcData || uTracerReaderService.state !== 'idle'">
               <label class="btn btn-outline-primary btn-sm" for="utracer-v3">3 (300V)</label>

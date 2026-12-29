@@ -1,4 +1,4 @@
-<div class="modal-backdrop" (click)="close()"></div>
+<div class="modal-backdrop" role="button" tabindex="0" aria-label="Close dialog" (click)="close()" (keydown.enter)="close()" (keydown.space)="close()"></div>
 <div class="modal d-block">
   <div class="modal-dialog modal-xl modal-dialog-centered">
     <div class="modal-content">
@@ -78,11 +78,11 @@
 
                     <!-- Swept Parameter (1st parameter) -->
                     <div class="form-group parameter-group">
-                      <label class="form-label parameter-label">
+                      <span class="form-label parameter-label">
                         <span class="param-name">{{ currentConfig.sweptParam.symbol }}</span>
                         <span class="param-description">{{ currentConfig.sweptParam.description }}</span>
                         <span class="badge bg-primary ms-auto">Swept</span>
-                      </label>
+                      </span>
                       
                       <div class="row g-2">
                         <div class="col-md-4">
@@ -116,11 +116,11 @@
 
                     <!-- Discrete Values Parameter (2nd parameter) -->
                     <div class="form-group parameter-group">
-                      <label class="form-label parameter-label">
+                      <span class="form-label parameter-label">
                         <span class="param-name">{{ currentConfig.seriesParam.symbol }}</span>
                         <span class="param-description">{{ currentConfig.seriesParam.description }}</span>
                         <span class="badge bg-info ms-auto">Series</span>
-                      </label>
+                      </span>
                       
                       <div class="discrete-values-input">
                         <label for="discreteValues" class="form-label-sm">Values (comma-separated)</label>
@@ -153,17 +153,17 @@
                       </h6>
 
                       <div class="form-group parameter-group constant-group">
-                        <label class="form-label parameter-label">
+                        <span class="form-label parameter-label">
                           <span class="param-name">Vh</span>
                           <span class="param-description">Heater Voltage</span>
                           <span class="badge bg-secondary ms-auto">Constant</span>
-                        </label>
+                        </span>
                       
                         <div class="row g-2">
                           <div class="col-12">
-                            <label attr="const_eh" class="form-label-sm">Voltage (V)</label>
+                            <label for="const_eh" class="form-label-sm">Voltage (V)</label>
                             <div class="input-group input-group-sm">
-                              <input type="number" id="const_eh" class="form-control" [(ngModel)]="constantValues['eh']" step="0.1" [disabled]="state !== 'idle' && state !=='ready'">
+                              <input type="number" id="const_eh" class="form-control" [(ngModel)]="constantValues['eh']" step="0.1" [disabled]="state !== 'idle'">
                               <span class="input-group-text">V</span>
                             </div>
                           </div>
@@ -173,11 +173,11 @@
                       <!-- Dynamic Constant Parameters -->
                       @for (param of currentConfig.constantParams; track param.name) {
                         <div class="form-group parameter-group constant-group">
-                          <label class="form-label parameter-label">
+                          <span class="form-label parameter-label">
                             <span class="param-name">{{ param.symbol }}</span>
                             <span class="param-description">{{ param.description }}</span>
                             <span class="badge bg-secondary ms-auto">Constant</span>
-                          </label>
+                          </span>
                         
                           <div class="row g-2">
                             <div class="col-12">
@@ -258,7 +258,7 @@
 
           <!-- Right Column: Visualization Section -->
           <div class="col-lg-7 visualization-section">
-            <div class="section-content">
+            <div class="section-content pb-0">
               <div class="section-header">
                 <h6 class="section-title">
                   <i class="bi bi-graph-up me-2"></i>Measurement Data
@@ -266,14 +266,15 @@
               </div>
 
               <div class="section-body">
-                  <div class="visualization-placeholder" [hidden]="state !== 'idle' || chart">
-                    <i class="bi bi-activity display-1 text-muted"></i>
-                    <p class="mt-3 text-muted">Measurement data will appear here</p>
-                    <small class="text-muted">Configure setup and start measurement to begin</small>
-                  </div>
-                  <div class="chart-container" style="position: relative; height: 100%; min-height: 400px;" [hidden]="state === 'idle' && !chart">
-                    <canvas #chartCanvas></canvas>
-                  </div>
+                <div class="visualization-placeholder" [hidden]="state !== 'idle' || chart">
+                  <i class="bi bi-activity display-1 text-muted"></i>
+                  <p class="mt-3 text-muted">Measurement data will appear here</p>
+                  <small class="text-muted">Configure setup and start measurement to begin</small>
+                </div>
+
+                <div class="chart-container" style="position: relative; height: 100%; min-height: 400px;" [hidden]="chart === null">
+                  <canvas #chartCanvas></canvas>
+                </div>
 
                 <!-- Heating State -->
                 @if (state === 'heating') {
@@ -286,7 +287,6 @@
                     <div class="progress" style="height: 25px;">
                       <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" [style.width.%]="heatingProgress" [attr.aria-valuenow]="heatingProgress" aria-valuemin="0" aria-valuemax="100"> {{ heatingProgress.toFixed(0) }}% ({{ heaterVoltage.toFixed(1) }}V)</div>
                     </div>
-                    <app-utracer-debug [adcData]="adcData" [averaging]="averaging" [details]="true"></app-utracer-debug>
                   </div>
                 }
 
@@ -302,24 +302,12 @@
                         Click "Measure Data" to start capturing measurements
                       </p>
                     </div>
-                    <app-utracer-debug [adcData]="adcData" [averaging]="averaging" [details]="true"></app-utracer-debug>
                   </div>
                 }
+              </div>
 
-                <!-- Measuring State -->
-                @if (state === 'heating' || state === 'reading') {
-                  <div class="measuring-state">
-                    <div class="text-center">
-                      <div class="spinner-border text-success mb-3" role="status" style="width: 3rem; height: 3rem;">
-                        <span class="visually-hidden">Measuring...</span>
-                      </div>
-                      <h6>Measuring...</h6>
-                      <p class="text-muted">Capturing tube characteristics</p>
-                      <small class="text-muted">This may take a few moments</small>
-                    </div>
-                    <app-utracer-debug [adcData]="adcData" [averaging]="averaging" [details]="true"></app-utracer-debug>
-                  </div>
-                }
+              <div class="section-footer p-1">
+                <app-utracer-debug [adcData]="adcData" [averaging]="averaging" [details]="true"></app-utracer-debug>
               </div>
             </div>
           </div>
@@ -335,9 +323,11 @@
           Setup
         </button>
 
+        State: <strong>{{ state | titlecase }}</strong>
+
         <!-- Abort button - shown during heating or measuring -->
         @if (state === 'heating' || state === 'reading') {
-          <button type="button" class="btn btn-danger" (click)="abortMeasurement()">
+          <button type="button" class="btn btn-danger" (click)="abortMeasurement()" [disabled]="!abortController">
             <i class="bi bi-x-circle me-1"></i>
             Abort
           </button>

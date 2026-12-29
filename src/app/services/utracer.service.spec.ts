@@ -1,6 +1,5 @@
 import {
     AdcData,
-    Averaging,
     plateVoltageDividerV3,
     plateVoltageDividerV3p,
     screenVoltageDividerV3,
@@ -113,7 +112,7 @@ describe('UTracerService', () => {
 
         it('returns 0 when ADC value is 0', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltage: 0});
+            const adc = makeAdc({positivePowerSupplyVoltageValue: 0});
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -122,7 +121,7 @@ describe('UTracerService', () => {
 
         it('returns expected max voltage for ADC=1023 using default calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltage: 1023});
+            const adc = makeAdc({positivePowerSupplyVoltageValue: 1023});
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -131,7 +130,7 @@ describe('UTracerService', () => {
 
         it('returns voltage for ADC=872 using default calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltage: 872});
+            const adc = makeAdc({positivePowerSupplyVoltageValue: 872});
             // act
             const result = service.readPowerSupplyVoltage(adc);
             // assert
@@ -140,7 +139,7 @@ describe('UTracerService', () => {
 
         it('returns voltage for ADC=872 using calibration', () => {
             // arrange
-            const adc = makeAdc({positivePowerSupplyVoltage: 872});
+            const adc = makeAdc({positivePowerSupplyVoltageValue: 872});
             spyOnProperty(service, 'powerSupplyVoltageGain', 'get').and.returnValue(1.1);
             // act
             const result = service.readPowerSupplyVoltage(adc);
@@ -154,54 +153,49 @@ describe('UTracerService', () => {
         it('computes plate voltage when plate and power supply ADC are zero', () => {
             // arrange
             const adc = makeAdc({ plateVoltageValue: 0, positivePowerSupplyVoltage: 0 });
-            const averaging: Averaging = 0;
             // act
-            const result = service.readPlateVoltage(adc, averaging);
+            const result = service.readPlateVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(0.20, 2);
+            expect(result).toBeCloseTo(-0.20, 2);
         });
 
         it('computes plate voltage for max plate ADC with zero power supply ADC - V3', () => {
             // arrange
             const adc = makeAdc({ plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
             spyOnProperty(service, 'plateVoltageDivider', 'get').and.returnValue(plateVoltageDividerV3);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readPlateVoltage(adc, averaging);
+            const result = service.readPlateVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(350.79, 2);
+            expect(result).toBeCloseTo(350.39, 2);
         });
 
         it('computes plate voltage for max plate ADC with zero power supply ADC - V3+', () => {
             // arrange
             const adc = makeAdc({ plateVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
             spyOnProperty(service, 'plateVoltageDivider', 'get').and.returnValue(plateVoltageDividerV3p);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readPlateVoltage(adc, averaging);
+            const result = service.readPlateVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(454.53, 2);
+            expect(result).toBeCloseTo(454.13, 2);
         });
 
-        it('computes plate voltage for plate ADC=872 and power supply ADC=512', () => {
+        it('computes plate voltage for plate ADC=872 and power supply voltage=20V', () => {
             // arrange
             const adc = makeAdc({ plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
-            const averaging: Averaging = 0x40;
             // act
-            const result = service.readPlateVoltage(adc, averaging);
+            const result = service.readPlateVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(298.57, 2);
+            expect(result).toBeCloseTo(278.64, 2);
         });
 
         it('respects custom plateVoltageGain', () => {
             // arrange
             const adc = makeAdc({ plateVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
             spyOnProperty(service, 'plateVoltageGain', 'get').and.returnValue(1.1);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readPlateVoltage(adc, averaging);
+            const result = service.readPlateVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(328.46, 2);
+            expect(result).toBeCloseTo(308.52, 2);
         });
     });
 
@@ -210,54 +204,49 @@ describe('UTracerService', () => {
         it('computes screen voltage when screen and power supply ADC are zero', () => {
             // arrange
             const adc = makeAdc({ screenVoltageValue: 0, positivePowerSupplyVoltage: 0 });
-            const averaging: Averaging = 0;
             // act
-            const result = service.readScreenVoltage(adc, averaging);
+            const result = service.readScreenVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(0.20, 2);
+            expect(result).toBeCloseTo(-0.20, 2);
         });
 
         it('computes screen voltage for max screen ADC with zero power supply ADC - V3', () => {
             // arrange
             const adc = makeAdc({ screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
             spyOnProperty(service, 'screenVoltageDivider', 'get').and.returnValue(screenVoltageDividerV3);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readScreenVoltage(adc, averaging);
+            const result = service.readScreenVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(350.79, 2);
+            expect(result).toBeCloseTo(350.39, 2);
         });
 
         it('computes screen voltage for max screen ADC with zero power supply ADC - V3+', () => {
             // arrange
             const adc = makeAdc({ screenVoltageValue: 1023, positivePowerSupplyVoltage: 0 });
             spyOnProperty(service, 'screenVoltageDivider', 'get').and.returnValue(screenVoltageDividerV3p);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readScreenVoltage(adc, averaging);
+            const result = service.readScreenVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(454.53, 2);
+            expect(result).toBeCloseTo(454.13, 2);
         });
 
-        it('computes screen voltage for screen ADC=872 and power supply ADC=512', () => {
+        it('computes screen voltage for screen ADC=872 and power supply voltage=20V', () => {
             // arrange
             const adc = makeAdc({ screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
-            const averaging: Averaging = 0;
             // act
-            const result = service.readScreenVoltage(adc, averaging);
+            const result = service.readScreenVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(298.57, 2);
+            expect(result).toBeCloseTo(278.64, 2);
         });
 
         it('respects custom screenVoltageGain', () => {
             // arrange
             const adc = makeAdc({ screenVoltageValue: 872, positivePowerSupplyVoltage: 20.0 });
             spyOnProperty(service, 'screenVoltageGain', 'get').and.returnValue(1.1);
-            const averaging: Averaging = 0;
             // act
-            const result = service.readScreenVoltage(adc, averaging);
+            const result = service.readScreenVoltage(adc);
             // assert
-            expect(result).toBeCloseTo(328.46, 2);
+            expect(result).toBeCloseTo(308.52, 2);
         });
     });
 
@@ -266,11 +255,11 @@ describe('UTracerService', () => {
         it('computes ADC values for zero plate and power supply voltages', () => {
             // arrange
             const positivePowerSupplyVoltage = 0;
-            const plateVoltage = 0.20;
+            const plateVoltage = 0;
             // act
             const result = service.calculatePlateBytes(positivePowerSupplyVoltage, plateVoltage);
             // assert
-            expect(result).toEqual([0, 0]);
+            expect(result).toEqual([0, 2]);
         });
 
         it('computes ADC values for max plate voltage with zero power supply voltage - V3', () => {
@@ -321,11 +310,11 @@ describe('UTracerService', () => {
         it('computes ADC values for zero screen and power supply voltages', () => {
             // arrange
             const positivePowerSupplyVoltage = 0;
-            const screenVoltage = 0.20;
+            const screenVoltage = 0;
             // act
             const result = service.calculateScreenBytes(positivePowerSupplyVoltage, screenVoltage);
             // assert
-            expect(result).toEqual([0, 0]);
+            expect(result).toEqual([0, 2]);
         });
 
         it('computes ADC values for max screen voltage with zero power supply voltage - V3', () => {
@@ -468,189 +457,162 @@ describe('UTracerService', () => {
 
         it('computes bytes for zero grid voltage (boundary case)', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = 0;
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0, 0]);
         });
 
-        it('computes bytes for grid voltage in first range (-1 < V < 0): -0.5V', () => {
+        it('computes bytes for grid voltage in the first range (0 to -4V): -0.5V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -0.5;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 10]);
+            expect(result).toEqual([0, 11]);
         });
 
-        it('computes bytes for grid voltage at boundary: exactly -1V', () => {
+        it('computes bytes for grid voltage at the -1V point', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -1;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 20]);
+            expect(result).toEqual([0, 21]);
         });
 
-        it('computes bytes for grid voltage in second range (-4 < V <= -1): -2V', () => {
+        it('computes bytes for grid voltage in the first range: -2V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -2;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 40]);
+            expect(result).toEqual([0, 41]);
         });
 
-        it('computes bytes for grid voltage in second range (-4 < V <= -1): -3.5V', () => {
+        it('computes bytes for grid voltage in the first range: -3.5V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -3.5;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0, 71]);
         });
 
-        it('computes bytes for grid voltage at boundary: exactly -4V', () => {
+        it('computes bytes for grid voltage at the -4V boundary', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -4;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0, 81]);
         });
 
-        it('computes bytes for grid voltage in third range (-40 < V <= -4): -10V', () => {
+        it('computes bytes for grid voltage in the second range (-4 to -40V): -10V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -10;
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0, 204]);
         });
 
-        it('computes bytes for grid voltage in third range (-40 < V <= -4): -20V', () => {
+        it('computes bytes for grid voltage in the second range: -20V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -20;
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([1, 153]);
         });
 
         it('computes bytes for grid voltage near maximum: -40V', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -40;
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
-            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([3, 50]);
         });
 
-        it('respects custom grid1VoltVoltageGain for first range', () => {
+        it('respects custom grid4VoltVoltageGain for the first range', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
-            const gridVoltage = -0.5;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.1);
-            // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
-            // assert
-            expect(result).toEqual([0, 11]);
-        });
-
-        it('respects custom grid4VoltVoltageGain for second range', () => {
-            // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -2;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
             spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.2);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 46]);
+            expect(result).toEqual([0, 50]);
         });
 
-        it('respects custom grid40VoltVoltageGain for third range', () => {
+        it('respects custom grid40VoltVoltageGain for the second range', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -10;
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
             spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.1);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 218]);
+            expect(result).toEqual([0, 225]);
         });
 
-        it('respects varying negativePowerSupplyVoltage parameter', () => {
+        it('respects the grid saturation voltage offset', () => {
             // arrange
-            const negativePowerSupplyVoltage = -40;
             const gridVoltage = -0.5;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
+            spyOnProperty(service, 'gridSaturationVoltage', 'get').and.returnValue(0.1);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
-            expect(result).toEqual([0, 12]);
+            expect(result).toEqual([0, 8]);
         });
 
-        it('clamps result to max 10-bit value (1023) for first range', () => {
+        it('clamps the first range to the max 10-bit value', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
-            const gridVoltage = -0.1;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(100.0);
-            // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
-            // assert
-            expect(result).toEqual([0, 204]);
-        });
-
-        it('clamps result to max 10-bit value (1023) for second range', () => {
-            // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -2;
-            spyOnProperty(service, 'grid1VoltVoltageGain', 'get').and.returnValue(1.0);
             spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(100.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0x03, 0xFF]);
         });
 
-        it('clamps result to max 10-bit value (1023) for third range', () => {
+        it('clamps the second range to the max 10-bit value', () => {
             // arrange
-            const negativePowerSupplyVoltage = -50;
             const gridVoltage = -20;
-            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.0);
             spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(100.0);
+
             // act
-            const result = service.calculateGridBytes(negativePowerSupplyVoltage, gridVoltage);
+            const result = service.calculateGridBytes(gridVoltage);
+
             // assert
             expect(result).toEqual([0x03, 0xFF]);
         });
     });
 });
+

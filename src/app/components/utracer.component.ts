@@ -1,3 +1,11 @@
+import {
+    AdcData,
+    Averaging,
+    Compliance,
+    CurrentGain,
+    UTracerService
+} from '../services/utracer.service';
+import { Chart, ChartConfiguration, registerables } from 'chart.js';
 import { CommonModule } from '@angular/common';
 import {
     Component,
@@ -6,17 +14,15 @@ import {
     Input,
     Output
 } from '@angular/core';
-import { File as TubeFile, Series, Point } from '../files';
+import { ElementRef, ViewChild } from '@angular/core';
+import { File as TubeFile, Point, Series } from '../files';
 import { FormsModule } from '@angular/forms';
-import { AdcData, Averaging, Compliance, CurrentGain, UTracerService } from '../services/utracer.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ToastService } from '../services/toast.service';
 import { TubeInformation } from './tube-information';
-import { UTracerSetupComponent } from './utracer-setup.component';
 import { UTracerDebugComponent } from './utracer-debug.component';
 import { UTracerReaderService } from '../services/utracer-reader.service';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Chart, ChartConfiguration, registerables } from 'chart.js';
-import { ElementRef, ViewChild, AfterViewInit } from '@angular/core';
+import { UTracerSetupComponent } from './utracer-setup.component';
 
 Chart.register(...registerables);
 
@@ -419,16 +425,28 @@ export class UTracerComponent {
     }
 
     async startMeasurement(): Promise<void> {
-        // validate that measurement type is selected
-        if (!this.currentConfig)
+        // validate that measurement type is selected and correct state
+        if (!this.currentConfig || this.uTracerReaderService.state !== 'idle')
             return;
 
-        // check reader service state
-        if (this.uTracerReaderService.state === 'idle') {
+        try {
+            // create abort controller
+            this.abortController = new AbortController();
+            // signal
+            const signal = this.abortController.signal;
             // heater value
             const eh = this.constantValues['eh'] || 0;
             // start heating tube
-            await this.uTracerReaderService.start(0, 0x40, 0x08, 0x08, eh);
+            await this.uTracerReaderService.start(signal, 0, 0x40, 0x08, 0x08, eh);
+            // check abort signal
+            if (signal.aborted) {
+                // show message
+                this.toastService.info('Measurement cancelled by user');
+            }
+        }
+        finally {
+            // reset abort controller
+            this.abortController = null;
         }
     }
 
@@ -455,9 +473,10 @@ export class UTracerComponent {
 
     async measureData() {
         try {
-            // validate that measurement type is selected
-            if (!this.currentConfig)
-                return;
+            // create abort controller
+            this.abortController = new AbortController();
+            // signal
+            const signal = this.abortController.signal;
 
             // check reader service state and we have adc data
             if (this.uTracerReaderService.state === 'ready' && this.adcData) {
@@ -470,8 +489,8 @@ export class UTracerComponent {
                         // start new series
                         const series: Series = { points: [] as Point[] };
                         // set series values
-                        for (const name of this.currentConfig.seriesParam.name || [])
-                            (series as Record<string, any>)[name] = seriesValue;
+                        for (const name of this.currentConfig?.seriesParam.name || [])
+                            (series as unknown as Record<string, unknown>)[name] = seriesValue;
                         // add to file
                         this.file?.series.push(series);
                         // add dataset to chart
@@ -486,6 +505,8 @@ export class UTracerComponent {
                             const point = this.createMeasurementPoint(seriesValue, sweptValue);
                             // measure currents at point
                             adcData = await this.uTracerReaderService.measure(adcData.positivePowerSupplyVoltage, this.averaging, point.ep, point.es, point.eg, point.eh);
+                            // check abort signal
+                            signal.throwIfAborted();
                             // update data if valid
                             if (adcData) {
                                 // create point with results
@@ -494,10 +515,10 @@ export class UTracerComponent {
                                     ...point,
                                     // measured voltages
                                     ep: adcData.plateVoltage,
-                                    es: this.currentConfig.category === 'triode' ? 0 : adcData.screenVoltage,
+                                    es: this.currentConfig?.category === 'triode' ? 0 : adcData.screenVoltage,
                                     // measured currents
-                                    ip: adcData.plateCurrent,
-                                    is: this.currentConfig.category === 'triode' ? 0 : adcData.screenCurrent,
+                                    ip: adcData.plateCurrentRaw,
+                                    is: this.currentConfig?.category === 'triode' ? 0 : adcData.screenCurrentRaw,
                                 };
                                 // add to series
                                 series.points.push(resultPoint);
@@ -527,6 +548,24 @@ export class UTracerComponent {
                         // emit file
                         this.fileImported.emit(this.file);
                     }
+                }
+                catch (error) {
+                    // destroy graph
+                    if (this.chart) {
+                        // destroy
+                        this.chart.destroy();
+                        // reset variable
+                        this.chart = null;
+                    }
+                    // check operation was aborted
+                    if (signal.aborted) {
+                        // show message
+                        this.toastService.info('Measurement cancelled by user');
+                        // exit
+                        return;
+                    }
+                    // show message
+                    this.toastService.error(typeof error === 'string' ? error : 'Measurement failed');
                 }
                 finally {
                     // end
@@ -585,8 +624,8 @@ export class UTracerComponent {
             return;
 
         try {
-            // heater is on, shut it down
-            await this.uTracerService.setHeaterVoltage(0, 0);
+            // shutdown heater
+            await this.uTracerReaderService.stop();
         }
         catch (error) {
             // ignore errors, only log in console
@@ -610,9 +649,9 @@ export class UTracerComponent {
 
     private initFile() {
         // check config
-        if (!this.currentConfig) 
+        if (!this.currentConfig)
             return;
-            
+
         // init file
         this.file = {
             name: `Measurement ${new Date().toLocaleTimeString()}`,
@@ -625,14 +664,15 @@ export class UTracerComponent {
 
     private initChart() {
         // checks
-        if (!this.chartCanvas || !this.currentConfig) 
+        if (!this.chartCanvas || !this.currentConfig)
             return;
-
         // destroy existing chart
         if (this.chart) {
+            // destroy
             this.chart.destroy();
+            // reset variable
+            this.chart = null;
         }
-
         // chart config
         const config: ChartConfiguration = {
             type: 'scatter',
@@ -671,14 +711,13 @@ export class UTracerComponent {
                 }
             }
         };
-
         // create chart
         this.chart = new Chart(this.chartCanvas.nativeElement, config);
     }
 
     private addSeriesToChart(series: Series, index: number) {
         // check chart and config
-        if (!this.chart || !this.currentConfig) 
+        if (!this.chart || !this.currentConfig)
             return;
 
         // colors
@@ -687,11 +726,11 @@ export class UTracerComponent {
 
         // Series label
         let label = 'Series';
-        if (series.eg !== undefined) 
+        if (series.eg !== undefined)
             label = `Vg=${series.eg}V`;
-        if (series.ep !== undefined) 
+        if (series.ep !== undefined)
             label = `Va=${series.ep}V`;
-        if (series.es !== undefined) 
+        if (series.es !== undefined)
             label = `Vs=${series.es}V`;
 
         // Add Ia dataset
@@ -725,19 +764,19 @@ export class UTracerComponent {
 
     private addPointToChart(point: Point, seriesIndex: number) {
         // check chart and config
-        if (!this.chart || !this.currentConfig) 
+        if (!this.chart || !this.currentConfig)
             return;
 
         // Determine X value (measured)
         let x = 0;
         const sweptName = this.currentConfig.sweptParam.name[0];
-        
+
         // set x value
-        if (sweptName === 'ep') 
+        if (sweptName === 'ep')
             x = point.ep;
-        if (sweptName === 'eg') 
+        if (sweptName === 'eg')
             x = point.eg;
-        if (sweptName === 'es' && point.es) 
+        if (sweptName === 'es' && point.es)
             x = point.es;
 
         // Dataset index logic:

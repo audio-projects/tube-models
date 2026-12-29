@@ -24,18 +24,11 @@ export class UTracerReaderService {
 
     private uTracerService = inject(UTracerService);
 
-    private abortController: AbortController | null = null;
-
     get state() {
         return this._state;
     }
 
-    async initialize(): Promise<void> {
-        // create abort controller
-        this.abortController = new AbortController();
-        // signal
-        const signal = this.abortController.signal;
-
+    async initialize(signal: AbortSignal): Promise<void> {
         try {
             // check state
             if (this._state !== 'idle')
@@ -72,22 +65,14 @@ export class UTracerReaderService {
             // emit error
             this.emitError(new Error('Failed to initialize uTracer reader', { cause: error instanceof Error ? error : undefined }));
         }
-        finally {
-            // reset abort controller
-            this.abortController = null;
-        }
     }
 
-    async start(compliance: Compliance = 0, averaging: Averaging = 0x40, plateGain: CurrentGain = 0x08, screenGain: CurrentGain = 0x08, heaterVoltage = 0): Promise<void> {
-        // create abort controller
-        this.abortController = new AbortController();
-        // signal
-        const signal = this.abortController.signal;
-
+    async start(signal: AbortSignal, compliance: Compliance = 0, averaging: Averaging = 0x40, plateGain: CurrentGain = 0x08, screenGain: CurrentGain = 0x08, heaterVoltage = 0): Promise<void> {
         try {
             // check state
             if (this._state !== 'idle')
                 return;
+
             // state
             this._state = 'reading';
             // ping uTracer, read data
@@ -143,8 +128,11 @@ export class UTracerReaderService {
         }
         catch (error) {
             try {
-                // emit error
-                this.emitError(signal.aborted ? new Error(signal.reason) : new Error('Failed to start uTracer reading', { cause: error instanceof Error ? error : undefined }));
+                // emit error if not aborted
+                if (!signal.aborted) {
+                    // emit error
+                    this.emitError(new Error('Failed to start uTracer reading', { cause: error instanceof Error ? error : undefined }));
+                }
                 // shutdown heater if needed
                 if (this._state === 'heating' && heaterVoltage > 0) {
                     // shutdown heater
@@ -163,10 +151,6 @@ export class UTracerReaderService {
             }
             // reset state
             this._state = 'idle';
-        }
-        finally {
-            // reset abort controller
-            this.abortController = null;
         }
     }
 
@@ -217,14 +201,6 @@ export class UTracerReaderService {
         finally {
             // update state
             this._state = initialState;
-        }
-    }
-
-    abort() {
-        // check abort controller
-        if (this.abortController) {
-            // abort ongoing operation
-            this.abortController.abort('Operation aborted by user');
         }
     }
 

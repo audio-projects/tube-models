@@ -414,9 +414,9 @@
 .visualization-section {
     .section-body {
         display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 2rem;
+        flex-direction: column;
+        padding: 0;
+        height: 100%;
     }
     
     .visualization-placeholder,
@@ -427,6 +427,8 @@
         color: #6c757d;
         max-width: 400px;
         width: 100%;
+        margin: auto; // Center vertically and horizontally
+        padding: 2rem; // Add padding back to content blocks
         
         i {
             opacity: 0.3;
