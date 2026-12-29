@@ -11,14 +11,17 @@ import {
     ChangeDetectorRef,
     Component,
     EventEmitter,
+    HostListener,
     inject,
     Input,
+    OnDestroy,
     Output
 } from '@angular/core';
 import { ElementRef, ViewChild } from '@angular/core';
 import { File as TubeFile, Point, Series } from '../files';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fileAnalysis } from '../services/file-parser-service';
 import { ToastService } from '../services/toast.service';
 import { TubeInformation } from './tube-information';
 import { UTracerDebugComponent } from './utracer-debug.component';
@@ -62,7 +65,7 @@ interface MeasurementConfig {
     imports: [CommonModule, FormsModule, UTracerDebugComponent, UTracerSetupComponent],
     providers: [UTracerReaderService]
 })
-export class UTracerComponent {
+export class UTracerComponent implements OnDestroy {
 
     @Output() fileImported = new EventEmitter<TubeFile>();
     @Output() closed = new EventEmitter<void>();
@@ -84,11 +87,11 @@ export class UTracerComponent {
     heatingProgress = 0;
     abortController: AbortController | null = null;
 
-    // Measurement configuration
+    // measurement configuration
     selectedMeasurementType = '';
     currentConfig: MeasurementConfig | null = null;
 
-    // Form values
+    // form values
     measureIa = true;
     measureIs = false;
     sweptMin = 0;
@@ -99,7 +102,7 @@ export class UTracerComponent {
     discreteValuesArray: number[] = [];
     constantValues: Record<string, number> = {};
 
-    // Additional measurement settings
+    // additional measurement settings
     compliance: Compliance = 200;
     averaging: Averaging = 0x40;
     plateCurrentGain: CurrentGain = 0x08;
@@ -109,7 +112,7 @@ export class UTracerComponent {
     heaterVoltage = 0;
     adcData: AdcData | null = null;
 
-    // Dropdown options
+    // dropdown options
     complianceOptions = [
         { label: '200mA', value: 200 },
         { label: '175mA', value: 175 },
@@ -172,11 +175,41 @@ export class UTracerComponent {
             });
     }
 
+    ngOnDestroy(): void {
+        // abort active measurement
+        this.abortOperation();
+        // shut down heater and reader
+        this.shutdownReader();
+        // destroy chart
+        if (this.chart) {
+            // destroy
+            this.chart.destroy();
+            // reset variable
+            this.chart = null;
+        }
+    }
+
+    @HostListener('window:pagehide')
+    onPageHide(): void {
+        // abort active measurement
+        this.abortOperation();
+        // shut down heater and reader
+        this.shutdownReader();
+    }
+
+    @HostListener('window:beforeunload')
+    onBeforeUnload(): void {
+        // abort active measurement
+        this.abortOperation();
+        // shut down heater and reader
+        this.shutdownReader();
+    }
+
     get state() {
         return this.uTracerReaderService.state;
     }
 
-    // Measurement type configurations
+    // measurement type configurations
     private measurementConfigs: Record<string, MeasurementConfig> = {
         'IP_VA_VG_VH': {
             type: 'IP_VA_VG_VH',
@@ -442,8 +475,8 @@ export class UTracerComponent {
             const signal = this.abortController.signal;
             // heater value
             const eh = this.constantValues['eh'] || 0;
-            // start heating tube
-            await this.uTracerReaderService.start(signal, 0, 0x40, 0x08, 0x08, eh);
+            // start heating tube with selected measurement settings
+            await this.uTracerReaderService.start(signal, this.compliance, this.averaging, this.plateCurrentGain, this.screenCurrentGain, eh);
             // check abort signal
             if (signal.aborted) {
                 // show message
@@ -478,120 +511,175 @@ export class UTracerComponent {
         return point as {eh: number, ep: number, es: number, eg: number};
     }
 
+    private validateSweep(): string | null {
+        // require finite bounds and whole positive step count
+        if (!Number.isFinite(this.sweptMin) || !Number.isFinite(this.sweptMax) || !Number.isInteger(this.sweptSteps) || this.sweptSteps <= 0)
+            return 'Sweep steps must be a whole number of at least 1';
+        // require ordered bounds
+        if (this.sweptMax < this.sweptMin)
+            return 'Sweep maximum must be greater than or equal to minimum';
+        // require positive logarithmic maximum
+        if (this.sweptLogarithmic && this.sweptMax <= 0)
+            return 'Logarithmic sweep maximum must be greater than 0';
+        return null;
+    }
+
+    private generateSweepValues(): number[] {
+        // setpoint list
+        const values: number[] = [];
+        // logarithmic bounds
+        const logMin = Math.log10(Math.max(this.sweptMin, 0.1));
+        const logMax = Math.log10(this.sweptMax);
+        // iterate sweep steps inclusively
+        for (let step = 0; step <= this.sweptSteps; step++) {
+            // include exact minimum
+            if (step === 0) {
+                // first setpoint
+                values.push(this.sweptMin);
+            }
+            // include exact maximum
+            else if (step === this.sweptSteps) {
+                // last setpoint
+                values.push(this.sweptMax);
+            }
+            // logarithmic setpoint
+            else if (this.sweptLogarithmic) {
+                // ratio of step
+                const ratio = step / this.sweptSteps;
+                // interpolate logarithmic exponent
+                values.push(Math.pow(10, logMin + (logMax - logMin) * ratio));
+            }
+            // linear setpoint
+            else {
+                // ratio of step
+                const ratio = step / this.sweptSteps;
+                // interpolate linear value
+                values.push(this.sweptMin + (this.sweptMax - this.sweptMin) * ratio);
+            }
+        }
+        return values;
+    }
+
     async measureData() {
+        // validate sweep settings
+        const sweepError = this.validateSweep();
+        if (sweepError) {
+            // show validation error
+            this.toastService.error(sweepError);
+            // exit
+            return;
+        }
+        // check reader state and adc data
+        if (this.uTracerReaderService.state !== 'ready' || !this.adcData)
+            return;
         try {
             // create abort controller
             this.abortController = new AbortController();
             // signal
             const signal = this.abortController.signal;
-
-            // check reader service state and we have adc data
-            if (this.uTracerReaderService.state === 'ready' && this.adcData) {
-                try {
-                    // Start aggregation
-                    this.initFile();
-                    this.initChart();
-                    // loop series
-                    for (const seriesValue of this.discreteValuesArray) {
-                        // start new series
-                        const series: Series = { points: [] as Point[] };
-                        // set series values
-                        for (const name of this.currentConfig?.seriesParam.name || [])
-                            (series as unknown as Record<string, unknown>)[name] = seriesValue;
-                        // add to file
-                        this.file?.series.push(series);
-                        // add dataset to chart
-                        this.addSeriesToChart(series, this.file?.series.length ? this.file.series.length - 1 : 0);
-                        // swept value
-                        let sweptValue = this.sweptMin;
-                        // adc data
-                        let adcData: AdcData | null = this.adcData;
-                        // loop swept
-                        for (let step = 0; step <= this.sweptSteps && adcData; step++) {
-                            // create measurement point
-                            const point = this.createMeasurementPoint(seriesValue, sweptValue);
-                            // measure currents at point
-                            adcData = await this.uTracerReaderService.measure(adcData.positivePowerSupplyVoltage, this.averaging, point.ep, point.es, point.eg, point.eh);
-                            // check abort signal
-                            signal.throwIfAborted();
-                            // update data if valid
-                            if (adcData) {
-                                // create point with results
-                                const resultPoint: Point = {
-                                    // initial values
-                                    ...point,
-                                    // measured voltages
-                                    ep: adcData.plateVoltage,
-                                    es: this.currentConfig?.category === 'triode' ? 0 : adcData.screenVoltage,
-                                    // measured currents
-                                    ip: adcData.plateCurrentRaw,
-                                    is: this.currentConfig?.category === 'triode' ? 0 : adcData.screenCurrentRaw,
-                                };
-                                // add to series
-                                series.points.push(resultPoint);
-                                // update chart
-                                this.addPointToChart(resultPoint, this.file?.series.length ? this.file.series.length - 1 : 0);
-                            }
-                            // increase swept value
-                            if (this.sweptLogarithmic) {
-                                // logarithmic step
-                                const logMin = Math.log10(Math.max(this.sweptMin, 0.1));
-                                const logMax = Math.log10(this.sweptMax);
-                                // increment
-                                const logStep = (logMax - logMin) / this.sweptSteps;
-                                // value
-                                sweptValue = Math.min(Math.pow(10, logMin + logStep * step), this.sweptMax);
-                            }
-                            else {
-                                // linear step
-                                sweptValue = Math.min(this.sweptMin + ((this.sweptMax - this.sweptMin) / this.sweptSteps) * step, this.sweptMax);
-                            }
-                        }
-                    }
-                    // Measurement complete
-                    if (this.file) {
-                        // show success
-                        this.toastService.success('Measurement complete!');
-                        // emit file
-                        this.fileImported.emit(this.file);
+            try {
+                // start aggregation
+                this.initFile();
+                this.initChart();
+                // compute sweep setpoints before measuring
+                const sweepValues = this.generateSweepValues();
+                // loop series
+                for (const seriesValue of this.discreteValuesArray) {
+                    // start new series
+                    const series: Series = { points: [] as Point[] };
+                    // set series values
+                    for (const name of this.currentConfig?.seriesParam.name || [])
+                        (series as unknown as Record<string, unknown>)[name] = seriesValue;
+                    // add to file
+                    this.file?.series.push(series);
+                    // add dataset to chart
+                    this.addSeriesToChart(series, this.file?.series.length ? this.file.series.length - 1 : 0);
+                    // adc data for series
+                    let adcData: AdcData | null = this.adcData;
+                    // loop swept setpoints
+                    for (const sweptValue of sweepValues) {
+                        // fail when previous reading failed
+                        if (!adcData)
+                            throw new Error('Measurement failed');
+                        // create measurement point
+                        const point = this.createMeasurementPoint(seriesValue, sweptValue);
+                        // measure currents at point
+                        adcData = await this.uTracerReaderService.measure(adcData.positivePowerSupplyVoltage, this.averaging, point.ep, point.es, point.eg, point.eh);
+                        // check abort signal
+                        signal.throwIfAborted();
+                        // fail on missing measurement
+                        if (!adcData)
+                            throw new Error('Measurement failed');
+                        // create point with results
+                        const resultPoint: Point = {
+                            // initial values
+                            ...point,
+                            // measured voltages
+                            ep: adcData.plateVoltage,
+                            es: this.currentConfig?.category === 'triode' ? 0 : adcData.screenVoltage,
+                            // measured calibrated currents
+                            ip: adcData.plateCurrent,
+                            is: this.currentConfig?.category === 'triode' ? 0 : adcData.screenCurrent,
+                        };
+                        // add to series
+                        series.points.push(resultPoint);
+                        // update chart
+                        this.addPointToChart(resultPoint, this.file?.series.length ? this.file.series.length - 1 : 0);
                     }
                 }
-                catch (error) {
-                    // destroy graph
-                    if (this.chart) {
-                        // destroy
-                        this.chart.destroy();
-                        // reset variable
-                        this.chart = null;
+                // completion handling
+                if (this.file) {
+                    // analyze generated file before emitting
+                    fileAnalysis(this.file);
+                    // preserve configured type when parser cannot classify partial sweep
+                    if (this.file.measurementType === 'UNKNOWN' && this.currentConfig) {
+                        // restore configured measurement type
+                        this.file.measurementType = this.currentConfig.type;
+                        // restore configured label
+                        this.file.measurementTypeLabel = this.currentConfig.label;
                     }
-                    // check operation was aborted
-                    if (signal.aborted) {
-                        // show message
-                        this.toastService.info('Measurement cancelled by user');
-                        // exit
-                        return;
+                    // fill missing file-level constants from configured values
+                    const fileRecord = this.file as unknown as Record<string, unknown>;
+                    // loop constant parameters
+                    for (const param of this.currentConfig?.constantParams || []) {
+                        // set missing constant
+                        if (fileRecord[param.name] === undefined && this.constantValues[param.name] !== undefined)
+                            fileRecord[param.name] = this.constantValues[param.name];
                     }
+                    // fill missing heater voltage
+                    if (this.file.eh === undefined && this.constantValues['eh'] !== undefined)
+                        this.file.eh = this.constantValues['eh'];
+                    // show success
+                    this.toastService.success('Measurement complete!');
+                    // emit analyzed file
+                    this.fileImported.emit(this.file);
+                }
+            }
+            catch (error) {
+                // destroy graph
+                if (this.chart) {
+                    // destroy
+                    this.chart.destroy();
+                    // reset variable
+                    this.chart = null;
+                }
+                // check operation was aborted
+                if (signal.aborted) {
                     // show message
-                    this.toastService.error(typeof error === 'string' ? error : 'Measurement failed');
+                    this.toastService.info('Measurement cancelled by user');
+                    // exit
+                    return;
                 }
-                finally {
-                    // end
-                    await this.uTracerService.end();
-                }
+                // show message
+                this.toastService.error(typeof error === 'string' ? error : 'Measurement failed');
+            }
+            finally {
+                // shut down heater and end measurement sequence
+                await this.uTracerReaderService.stop();
             }
         }
         catch (error) {
-            try {
-                // shutdown heater
-                await this.uTracerService.setHeaterVoltage(0, 0);
-            }
-            catch (ex) {
-                // ignore errors, only log in console
-                console.error('Failed to shut down heater: ', ex);
-                // show user message
-                this.toastService.error('Failed to shut down heater after error');
-            }
-            // show user message
+            // show unexpected stop failure
             this.toastService.warning(typeof error === 'string' ? error : 'Stopped');
         }
         finally {
@@ -605,13 +693,31 @@ export class UTracerComponent {
         // check we can abort measurement
         if (this.abortController != null) {
             // indicate stop
+            this.abortOperation();
+            // cancel active serial command and shut down heater
+            this.shutdownReader();
+        }
+    }
+
+    private abortOperation(): void {
+        // check we can abort measurement
+        if (this.abortController != null) {
+            // indicate stop
             this.abortController.abort('Cancelled by user');
         }
+    }
+
+    private shutdownReader(): void {
+        // stop reader and turn off heater
+        void this.uTracerReaderService.stop();
     }
 
     isFormValid(): boolean {
         // heater voltage
         if (!this.constantValues['eh'] || this.constantValues['eh'] <= 0)
+            return false;
+        // sweep settings must be valid
+        if (this.validateSweep() !== null)
             return false;
         // config must be set
         return !!this.currentConfig;
@@ -733,7 +839,7 @@ export class UTracerComponent {
         const colors = ['#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40', '#FF6384', '#C9CBCF', '#4BC0C0', '#FF6384'];
         const color = colors[index % colors.length];
 
-        // Series label
+        // series label
         let label = 'Series';
         if (series.eg !== undefined)
             label = `Vg=${series.eg}V`;
@@ -742,7 +848,7 @@ export class UTracerComponent {
         if (series.es !== undefined)
             label = `Vs=${series.es}V`;
 
-        // Add Ia dataset
+        // add Ia dataset
         if (this.currentConfig.measuredCurrents.ia) {
             this.chart.data.datasets.push({
                 label: `${label} (Ia)`,
@@ -754,7 +860,7 @@ export class UTracerComponent {
             });
         }
 
-        // Add Is dataset if needed
+        // add Is dataset if needed
         if (this.currentConfig.measuredCurrents.is) {
             this.chart.data.datasets.push({
                 label: `${label} (Is)`,
@@ -776,7 +882,7 @@ export class UTracerComponent {
         if (!this.chart || !this.currentConfig)
             return;
 
-        // Determine X value (measured)
+        // determine X value (measured)
         let x = 0;
         const sweptName = this.currentConfig.sweptParam.name[0];
 
@@ -788,18 +894,16 @@ export class UTracerComponent {
         if (sweptName === 'es' && point.es)
             x = point.es;
 
-        // Dataset index logic:
-        // If only Ia, dataset index = seriesIndex
-        // If Ia and Is, dataset index = seriesIndex * 2 for Ia, +1 for Is
+        // dataset base index
         const hasIs = this.currentConfig.measuredCurrents.is;
         const baseIndex = hasIs ? seriesIndex * 2 : seriesIndex;
 
-        // Add Ia point
+        // add Ia point
         if (this.currentConfig.measuredCurrents.ia) {
             this.chart.data.datasets[baseIndex].data.push({ x, y: point.ip });
         }
 
-        // Add Is point
+        // add Is point
         if (hasIs && point.is !== undefined) {
             this.chart.data.datasets[baseIndex + 1].data.push({ x, y: point.is });
         }

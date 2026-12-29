@@ -1,5 +1,17 @@
 # uTracer Calibration Guide
 
+## Live Measurement Safety and Behavior
+
+The uTracer measurement dialog captures characteristic sweeps directly over Web Serial:
+
+- Measurement settings selected in the UI (compliance limit, averaging mode, plate current range, and screen current range) are sent to the hardware in the start command and the selected averaging is used for every point.
+- Linear and logarithmic sweeps include both minimum and maximum setpoints; sweep steps must be a whole number of at least 1 and the maximum must be greater than or equal to the minimum.
+- Generated points store calibrated plate and screen currents in mA, not raw ADC counts; triode measurements store zero screen current.
+- Completed measurement files are analyzed with the same parser used for imported `.utd` files before being added to the tube, so file-level constants such as screen and heater voltage are populated for circuit export.
+- The heater is turned off automatically after a sweep completes or is aborted. Closing or destroying the measurement/setup dialogs, hiding or unloading the page, and disconnecting the serial port attempt a bounded safe shutdown (heater off, end command, and port close where appropriate), with a 1 s shutdown timeout on disconnect.
+- Serial protocol logging is disabled by default. Enable it for debugging by setting the persisted `utracer.debug` setting (`tube_models_utracer.debug` in browser local storage) to `true`.
+- Manual hardware checks (selected compliance limit enforced, calibrated current matching V/R with a known load resistor, and heater voltage dropping to 0 V when navigating away) require a real uTracer and are tracked in the validation matrix issue.
+
 ## Equipment Required
 
 - Precision digital multimeter (DMM) with ±0.1V accuracy or better

@@ -4,7 +4,9 @@ import {
     ChangeDetectorRef,
     Component,
     EventEmitter,
+    HostListener,
     inject,
+    OnDestroy,
     OnInit,
     Output
 } from '@angular/core';
@@ -18,14 +20,14 @@ import { UTracerReaderService } from '../services/utracer-reader.service';
     selector: 'app-utracer-setup',
     templateUrl: './utracer-setup.component.html',
     styleUrl: './utracer-setup.component.scss',
-    imports: [FormsModule, UTracerDebugComponent],
-    providers: [UTracerReaderService]
+    imports: [FormsModule, UTracerDebugComponent]
 })
-export class UTracerSetupComponent implements OnInit {
+export class UTracerSetupComponent implements OnInit, OnDestroy {
 
     @Output() closed = new EventEmitter<void>();
 
     private abortController: AbortController | null = null;
+    private initializeTimer: ReturnType<typeof setTimeout> | null = null;
 
     uTracerService = inject(UTracerService);
     uTracerReaderService = inject(UTracerReaderService);
@@ -101,6 +103,45 @@ export class UTracerSetupComponent implements OnInit {
             });
     }
 
+    ngOnDestroy(): void {
+        // clear scheduled reader initialization
+        this.clearInitializeTimer();
+        // abort active operation
+        this.abortController?.abort('Component destroyed');
+        // shut down shared reader and heater
+        void this.uTracerReaderService.stop();
+    }
+
+    @HostListener('window:pagehide')
+    onPageHide(): void {
+        // clear scheduled reader initialization
+        this.clearInitializeTimer();
+        // abort active operation
+        this.abortController?.abort('Page hidden');
+        // shut down shared reader and heater
+        void this.uTracerReaderService.stop();
+    }
+
+    @HostListener('window:beforeunload')
+    onBeforeUnload(): void {
+        // clear scheduled reader initialization
+        this.clearInitializeTimer();
+        // abort active operation
+        this.abortController?.abort('Page unloading');
+        // shut down shared reader and heater
+        void this.uTracerReaderService.stop();
+    }
+
+    private clearInitializeTimer(): void {
+        // check pending timer
+        if (this.initializeTimer !== null) {
+            // cancel timer
+            clearTimeout(this.initializeTimer);
+            // reset timer handle
+            this.initializeTimer = null;
+        }
+    }
+
     ngOnInit() {
         // initialize settings
         this.uTracerVersion = this.uTracerService.hardwareVersion;
@@ -128,7 +169,7 @@ export class UTracerSetupComponent implements OnInit {
         this.initialGrid4VoltVoltageGain = this.grid4VoltVoltageGain;
         this.initialGrid40VoltVoltageGain = this.grid40VoltVoltageGain;
         // schedule service initialization
-        setTimeout(this.initializeReader.bind(this), 100);
+        this.initializeTimer = setTimeout(this.initializeReader.bind(this), 100);
     }
 
     async initializeReader() {

@@ -31,7 +31,7 @@
                     <i class="bi bi-info-circle ms-1 text-muted" 
                        title="Select the type of tube characteristic to measure"></i>
                   </label>
-                  <select id="measurementType" class="form-select" [(ngModel)]="selectedMeasurementType"(ngModelChange)="onMeasurementTypeChange()" [disabled]="state !== 'idle' && state !=='ready'">
+                  <select id="measurementType" class="form-select" [(ngModel)]="selectedMeasurementType" (ngModelChange)="onMeasurementTypeChange()" [disabled]="state !== 'idle' && state !== 'ready'">
                     <option value="" disabled>-- Select Measurement Type --</option>
                     <!-- Triode Measurements -->
                     @if (triodeMeasurements.length > 0) {
@@ -101,7 +101,7 @@
                         </div>
                         <div class="col-md-4">
                           <label for="sweptSteps" class="form-label-sm">Steps</label>
-                          <input type="number" id="sweptSteps" class="form-control form-control-sm" [(ngModel)]="sweptSteps" min="2" max="100" step="1" [disabled]="state !== 'idle' && state !=='ready'">
+                          <input type="number" id="sweptSteps" class="form-control form-control-sm" [(ngModel)]="sweptSteps" min="1" max="100" step="1" [disabled]="state !== 'idle' && state !== 'ready'">
                         </div>
                       </div>
 
@@ -342,7 +342,7 @@
 
         <!-- Start Measurement & Close buttons - shown when idle -->
         @if (state === 'idle') {
-          <button type="button" class="btn btn-success" (click)="startMeasurement()"[disabled]="!isFormValid()">
+          <button type="button" class="btn btn-success" (click)="startMeasurement()" [disabled]="!isFormValid()">
             <i class="bi bi-play-fill me-1"></i>
             Start Measurement
           </button>
