@@ -37,6 +37,10 @@ export interface SerialPortFilter {
     usbProductId?: number;
 }
 
+export interface SerialConnectionEvent extends Event {
+    readonly port: SerialPort;
+}
+
 declare global {
     interface Navigator {
         serial: Serial;

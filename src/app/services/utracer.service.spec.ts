@@ -7,13 +7,14 @@ import {
     screenVoltageDividerV3p,
     UTracerService
 } from './utracer.service';
-import { SerialOptions, SerialPort } from './serial.types';
+import { SerialConnectionEvent, SerialOptions, SerialPort } from './serial.types';
 import { SettingsService } from './settings.service';
+import { ToastService } from './toast.service';
 import { TestBed } from '@angular/core/testing';
 
 class FakeSerialPort implements SerialPort {
-    readable: ReadableStream<Uint8Array>;
-    writable: WritableStream<Uint8Array>;
+    readable: ReadableStream<Uint8Array> | null;
+    writable: WritableStream<Uint8Array> | null;
     reader = jasmine.createSpyObj<ReadableStreamDefaultReader<Uint8Array>>('reader', ['read', 'cancel', 'releaseLock']);
     writer = jasmine.createSpyObj<WritableStreamDefaultWriter<Uint8Array>>('writer', ['write', 'releaseLock', 'abort']);
     close = jasmine.createSpy('close').and.resolveTo();
@@ -69,6 +70,24 @@ class FakeSerialPort implements SerialPort {
     }
 }
 
+class FakeSerial extends EventTarget {
+    requestPortSpy = jasmine.createSpy('requestPort');
+
+    requestPort(): Promise<SerialPort> {
+        // return configured port
+        return this.requestPortSpy();
+    }
+
+    dispatchDisconnect(port: SerialPort): void {
+        // create disconnect event
+        const event = new Event('disconnect') as SerialConnectionEvent;
+        // attach disconnected port
+        Object.defineProperty(event, 'port', { value: port });
+        // dispatch disconnect event
+        this.dispatchEvent(event);
+    }
+}
+
 describe('UTracerService', () => {
 
     let baseAdcData: AdcData;
@@ -119,6 +138,11 @@ describe('UTracerService', () => {
             ]
         });
         service = TestBed.inject(UTracerService);
+    });
+
+    afterEach(() => {
+        // remove fake serial API
+        delete (navigator as unknown as Record<string, unknown>)['serial'];
     });
 
     describe('UTracerService.readAverage', () => {
@@ -848,13 +872,249 @@ describe('UTracerService', () => {
         it('opens the selected serial port with uTracer communication settings', async () => {
             // arrange
             const port = new FakeSerialPort();
-            Object.defineProperty(navigator, 'serial', { configurable: true, value: { requestPort: jasmine.createSpy('requestPort').and.resolveTo(port) } });
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const states: boolean[] = [];
+            service.connectionState$.subscribe(state => states.push(state));
             // act
             await service.connect();
             // assert
             expect(port.openOptions).toEqual({ baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', bufferSize: 255, flowControl: 'none' });
             expect(service.isConnected()).toBeTrue();
-            delete (navigator as unknown as Record<string, unknown>)['serial'];
+            expect(states).toEqual([false, true]);
+            // act
+            await service.disconnect();
+            // assert
+            expect(service.isConnected()).toBeFalse();
+            expect(states).toEqual([false, true, false]);
+        });
+
+        it('reports disconnected when the readable stream is missing', () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.readable = null;
+            // act
+            const connected = service.isConnected();
+            // assert
+            expect(connected).toBeFalse();
+        });
+
+        it('reports disconnected when the writable stream is missing', () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.writable = null;
+            // act
+            const connected = service.isConnected();
+            // assert
+            expect(connected).toBeFalse();
+        });
+
+        it('resets connection state and notifies when the active port disconnects', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const toastService = TestBed.inject(ToastService);
+            const warningSpy = spyOn(toastService, 'warning');
+            await service.connect();
+            const states: boolean[] = [];
+            service.connectionState$.subscribe(state => states.push(state));
+            // act
+            serial.dispatchDisconnect(port);
+            // assert
+            expect(service.isConnected()).toBeFalse();
+            expect(states[states.length - 1]).toBeFalse();
+            expect(warningSpy).toHaveBeenCalledWith('uTracer disconnected. Check the USB cable and reconnect.', 'uTracer Disconnected');
+            await expectAsync(service.ping()).toBeRejectedWithError(/Serial port is not connected/);
+        });
+
+        it('ignores disconnect events for a different port', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const otherPort = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const toastService = TestBed.inject(ToastService);
+            const warningSpy = spyOn(toastService, 'warning');
+            await service.connect();
+            // act
+            serial.dispatchDisconnect(otherPort);
+            // assert
+            expect(service.isConnected()).toBeTrue();
+            expect(warningSpy).not.toHaveBeenCalled();
+        });
+
+        it('cancels a pending read and closes the port when the active port disconnects', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            await service.connect();
+            let markReadStarted!: () => void;
+            const readStarted = new Promise<void>(resolve => markReadStarted = resolve);
+            let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+            port.reader.read.and.callFake(() => {
+                markReadStarted();
+                return new Promise<ReadableStreamReadResult<Uint8Array>>(resolve => resolveRead = resolve);
+            });
+            port.reader.cancel.and.callFake(() => {
+                resolveRead({ value: undefined, done: true } as ReadableStreamReadResult<Uint8Array>);
+                return Promise.resolve();
+            });
+            const pingPromise = service.ping();
+            const pingAssertion = expectAsync(pingPromise).toBeRejectedWithError(/Serial stream closed/);
+            await readStarted;
+            // act
+            serial.dispatchDisconnect(port);
+            // assert
+            await pingAssertion;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(port.reader.cancel).toHaveBeenCalled();
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.close).toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
+        });
+
+        it('reconnects with a new port after a disconnect event', async () => {
+            // arrange
+            const firstPort = new FakeSerialPort();
+            const secondPort = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            const serial = new FakeSerial();
+            const addListenerSpy = spyOn(serial, 'addEventListener').and.callThrough();
+            serial.requestPortSpy.and.resolveTo(firstPort);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            await service.connect();
+            serial.dispatchDisconnect(firstPort);
+            serial.requestPortSpy.and.resolveTo(secondPort);
+            // act
+            await service.connect();
+            const result = await service.ping();
+            serial.dispatchDisconnect(firstPort);
+            // assert
+            expect(service.isConnected()).toBeTrue();
+            expect(result.status).toBe(0);
+            expect(secondPort.writtenText).toBe('500000000000000000');
+            expect(addListenerSpy).toHaveBeenCalledTimes(1);
+            expect(addListenerSpy).toHaveBeenCalledWith('disconnect', jasmine.any(Function));
+        });
+
+        it('rejects a queued command from before a disconnect after reconnecting', async () => {
+            // arrange
+            const firstPort = new FakeSerialPort();
+            const secondPort = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(firstPort);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            await service.connect();
+            let markWriteStarted!: () => void;
+            const writeStarted = new Promise<void>(resolve => markWriteStarted = resolve);
+            let rejectWrite!: (error: Error) => void;
+            firstPort.writer.write.and.callFake(() => {
+                markWriteStarted();
+                return new Promise<void>((_resolve, reject) => rejectWrite = reject);
+            });
+            firstPort.writer.abort.and.callFake(() => {
+                rejectWrite(new Error('write aborted'));
+                return Promise.resolve();
+            });
+            const firstPing = service.ping();
+            const firstPingAssertion = expectAsync(firstPing).toBeRejected();
+            await writeStarted;
+            const queuedEnd = service.end();
+            const queuedEndAssertion = expectAsync(queuedEnd).toBeRejectedWithError(/Serial connection changed/);
+            // act
+            serial.dispatchDisconnect(firstPort);
+            serial.requestPortSpy.and.resolveTo(secondPort);
+            await service.connect();
+            // assert
+            await firstPingAssertion;
+            await queuedEndAssertion;
+            expect(service.isConnected()).toBeTrue();
+            expect(secondPort.writtenText).toBe('');
+        });
+
+        it('completes disconnect cleanly when the port has already been lost', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const toastService = TestBed.inject(ToastService);
+            const warningSpy = spyOn(toastService, 'warning');
+            await service.connect();
+            const states: boolean[] = [];
+            service.connectionState$.subscribe(state => states.push(state));
+            port.readable = null;
+            port.writable = null;
+            port.close.and.rejectWith(new Error('already closed'));
+            // act
+            await expectAsync(service.disconnect()).toBeResolved();
+            // assert
+            expect(service.isConnected()).toBeFalse();
+            expect(states[states.length - 1]).toBeFalse();
+            expect(warningSpy).not.toHaveBeenCalled();
+        });
+
+        it('suppresses the disconnect warning during an intentional disconnect', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const toastService = TestBed.inject(ToastService);
+            const warningSpy = spyOn(toastService, 'warning');
+            await service.connect();
+            spyOn(service, 'setHeaterVoltage').and.callFake(() => {
+                serial.dispatchDisconnect(port);
+                return Promise.resolve();
+            });
+            spyOn(service, 'end').and.resolveTo();
+            // act
+            await expectAsync(service.disconnect()).toBeResolved();
+            // assert
+            expect(service.isConnected()).toBeFalse();
+            expect(warningSpy).not.toHaveBeenCalled();
+        });
+
+        it('cancels an active read when disconnect is called on a port with missing streams', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            await service.connect();
+            let markReadStarted!: () => void;
+            const readStarted = new Promise<void>(resolve => markReadStarted = resolve);
+            let resolveRead!: (result: ReadableStreamReadResult<Uint8Array>) => void;
+            port.reader.read.and.callFake(() => {
+                markReadStarted();
+                return new Promise<ReadableStreamReadResult<Uint8Array>>(resolve => resolveRead = resolve);
+            });
+            port.reader.cancel.and.callFake(() => {
+                resolveRead({ value: undefined, done: true } as ReadableStreamReadResult<Uint8Array>);
+                return Promise.resolve();
+            });
+            const pingPromise = service.ping();
+            const pingAssertion = expectAsync(pingPromise).toBeRejectedWithError(/Serial stream closed/);
+            await readStarted;
+            port.readable = null;
+            port.writable = null;
+            const toastService = TestBed.inject(ToastService);
+            const warningSpy = spyOn(toastService, 'warning');
+            // act
+            await expectAsync(service.disconnect()).toBeResolved();
+            // assert
+            await pingAssertion;
+            expect(port.reader.cancel).toHaveBeenCalled();
+            expect(port.close).toHaveBeenCalled();
+            expect(warningSpy).not.toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
         });
 
         it('performs a bounded safe shutdown before closing on disconnect', async () => {

@@ -1,6 +1,8 @@
 import { inject, Injectable } from '@angular/core';
-import type { SerialPort } from './serial.types';
+import { BehaviorSubject } from 'rxjs';
+import type { SerialConnectionEvent, SerialPort } from './serial.types';
 import { SettingsService } from './settings.service';
+import { ToastService } from './toast.service';
 
 export interface AdcData {
     status: number;
@@ -85,8 +87,15 @@ export class UTracerService {
     private activeCommand: Promise<unknown> | null = null;
     private commandDeadline: number | null = null;
     private disconnecting = false;
+    private disconnectInProgress = false;
+    private connectionGeneration = 0;
+    private serialListenerTarget: EventTarget | null = null;
+    private connectionSubject = new BehaviorSubject<boolean>(false);
+
+    readonly connectionState$ = this.connectionSubject.asObservable();
 
     private settingsService = inject(SettingsService);
+    private toastService = inject(ToastService);
 
     // hardware version & maximum defaults
     private _hardwareVersion: string = this.settingsService.get<string>('utracer.version') ?? '3';
@@ -489,10 +498,100 @@ export class UTracerService {
 
     /**
      * Check if a serial port is currently connected
-     * @returns true if a port is connected
+     * @returns true if a port is connected and open
      */
     isConnected(): boolean {
-        return this.port !== null;
+        // check port presence and open streams
+        return this.isPortOpen(this.port);
+    }
+
+    private isPortOpen(port: SerialPort | null): boolean {
+        // require both open streams
+        return port !== null && port.readable !== null && port.writable !== null;
+    }
+
+    private setConnectionState(connected: boolean): void {
+        // publish only state changes
+        if (this.connectionSubject.value !== connected)
+            this.connectionSubject.next(connected);
+    }
+
+    private attachSerialListener(): void {
+        // access current serial implementation
+        const serial = navigator.serial;
+        // skip when listener is already attached
+        if (this.serialListenerTarget === serial)
+            return;
+        // remove listener from previous implementation
+        if (this.serialListenerTarget)
+            this.serialListenerTarget.removeEventListener('disconnect', this.handleSerialDisconnect);
+        // listen for port removal
+        serial.addEventListener('disconnect', this.handleSerialDisconnect);
+        // track listener target
+        this.serialListenerTarget = serial;
+    }
+
+    private readonly handleSerialDisconnect = (event: Event): void => {
+        // extract disconnected port
+        const disconnectedPort = (event as SerialConnectionEvent).port;
+        // ignore events for other ports or missing connection
+        if (this.port === null || disconnectedPort !== this.port)
+            return;
+        // reset connection and notify unless disconnect was requested
+        void this.resetLostConnection(this.port, !this.disconnectInProgress);
+    };
+
+    private async resetLostConnection(port: SerialPort, notify: boolean): Promise<void> {
+        // ignore when port is no longer current
+        if (this.port !== port)
+            return;
+        // capture active reader
+        const reader = this.activeReader;
+        // capture active writer
+        const writer = this.activeWriter;
+        // capture active command
+        const activeCommand = this.activeCommand;
+        // clear connected port immediately
+        this.port = null;
+        // clear active reader reference
+        this.activeReader = null;
+        // clear active writer reference
+        this.activeWriter = null;
+        // clear active command reference
+        this.activeCommand = null;
+        // allow commands on a future connection
+        this.disconnecting = false;
+        // invalidate commands queued for the lost connection
+        this.connectionGeneration++;
+        // detach pending commands from the old queue
+        this.commandQueue = Promise.resolve();
+        // publish disconnected state
+        this.setConnectionState(false);
+        // notify user about unexpected loss
+        if (notify)
+            this.toastService.warning('uTracer disconnected. Check the USB cable and reconnect.', 'uTracer Disconnected');
+        // cancel pending streams and close best effort
+        await this.cleanupLostPort(port, reader, writer, activeCommand);
+    }
+
+    private async cleanupLostPort(port: SerialPort, reader: ReadableStreamDefaultReader<Uint8Array> | null, writer: WritableStreamDefaultWriter<Uint8Array> | null, activeCommand: Promise<unknown> | null): Promise<void> {
+        // cancel pending read or write operations
+        await this.cancelStreams(reader, writer, activeCommand, 500);
+        // start best-effort close
+        const closeAttempt = this.closePortQuietly(port);
+        // bound close wait
+        await this.waitFor(closeAttempt, 500);
+    }
+
+    private async closePortQuietly(port: SerialPort): Promise<void> {
+        try {
+            // close lost port
+            await port.close();
+        }
+        catch (error) {
+            // log ignored close failure
+            this.debugLog('uTracer lost port close failed: ', error);
+        }
     }
 
     /**
@@ -509,14 +608,26 @@ export class UTracerService {
             // check if already connected
             if (this.isConnected())
                 return Promise.reject(new Error('A serial port is already connected. Disconnect first.'));
+            // clear a stale lost port before reconnecting
+            if (this.port && !this.isPortOpen(this.port))
+                await this.resetLostConnection(this.port, false);
+            // attach disconnect listener for the current serial target
+            this.attachSerialListener();
             // request port from user
-            this.port = await navigator.serial.requestPort();
+            const port = await navigator.serial.requestPort();
             // open port with uTracer settings
-            await this.port.open({baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', bufferSize: 255, flowControl: 'none'});
+            await port.open({baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', bufferSize: 255, flowControl: 'none'});
+            // store connected port
+            this.port = port;
+            // invalidate commands queued for a previous connection
+            this.connectionGeneration++;
+            // publish connected state
+            this.setConnectionState(true);
         }
         catch (error) {
-            // cleanup on failure
-            this.port = null;
+            // publish disconnected state when no port connected
+            if (!this.isConnected())
+                this.setConnectionState(false);
             // return rejected promise
             return Promise.reject(new Error(`Failed to connect to serial port: ${error}`));
         }
@@ -527,57 +638,96 @@ export class UTracerService {
      * @returns Promise that resolves when disconnection is complete
      */
     async disconnect(): Promise<void> {
+        // capture current port
+        const port = this.port;
+        // skip when no port is present
+        if (!port)
+            return;
+        // mark intentional disconnect
+        this.disconnectInProgress = true;
         try {
-            // check port is present
-            if (this.port) {
-                // attempt bounded safe shutdown before closing
-                await this.shutdown();
-                // block new commands while closing
-                this.disconnecting = true;
-                try {
-                    // close port
-                    await this.port.close();
+            // clean up a port whose streams already disappeared
+            if (!this.isPortOpen(port)) {
+                // reset connection and cancel pending work
+                await this.resetLostConnection(port, false);
+                // exit cleanly
+                return;
+            }
+            // attempt bounded safe shutdown before closing
+            await this.shutdown();
+            // check whether port disappeared during shutdown
+            if (this.port !== port)
+                return;
+            // block new commands while closing
+            this.disconnecting = true;
+            try {
+                // close port
+                await port.close();
+                // reset only when this port is still current
+                if (this.port === port) {
                     // reset value after successful close
                     this.port = null;
+                    // invalidate commands queued for this connection
+                    this.connectionGeneration++;
+                    // publish disconnected state
+                    this.setConnectionState(false);
                 }
-                finally {
-                    // restore command acceptance
-                    this.disconnecting = false;
-                }
+            }
+            finally {
+                // restore command acceptance
+                this.disconnecting = false;
             }
         }
         catch (error) {
-            // error
+            // resolve cleanly when the port was lost during disconnection
+            if (this.port !== port)
+                return;
+            // reject failed disconnection
             return Promise.reject(new Error(`Failed to disconnect: ${error}`));
+        }
+        finally {
+            // clear intentional disconnect flag
+            this.disconnectInProgress = false;
         }
     }
 
     async cancelActiveCommand(timeout = 500): Promise<void> {
+        // cancel streams for the active command
+        await this.cancelStreams(this.activeReader, this.activeWriter, this.activeCommand, timeout);
+    }
+
+    private async cancelStreams(reader: ReadableStreamDefaultReader<Uint8Array> | null, writer: WritableStreamDefaultWriter<Uint8Array> | null, activeCommand: Promise<unknown> | null, timeout: number): Promise<void> {
         // deadline for cancellation work
         const deadline = Date.now() + timeout;
-        // capture active command
-        const activeCommand = this.activeCommand;
         // cancel pending stream read
-        if (this.activeReader) {
+        if (reader) {
             // start read cancellation
-            const cancellation = Promise.resolve().then(() => this.activeReader!.cancel('Command cancelled')).then(() => undefined, () => undefined);
+            const cancellation = Promise.resolve().then(() => reader.cancel('Command cancelled')).then(() => undefined, () => undefined);
             // wait for read cancellation
             await this.waitFor(cancellation, Math.max(0, deadline - Date.now()));
         }
-        // wait briefly for command to settle after read cancellation
-        if (activeCommand)
-            await this.waitFor(activeCommand.then(() => undefined, () => undefined), Math.min(250, Math.max(0, deadline - Date.now())));
+        // track command completion
+        let commandSettled = activeCommand === null;
+        if (activeCommand) {
+            // mark command settled when it completes
+            const settled = activeCommand.then(() => {
+                // mark settled after success
+                commandSettled = true;
+            }, () => {
+                // mark settled after failure
+                commandSettled = true;
+            });
+            // wait briefly for command to settle after read cancellation
+            await this.waitFor(settled, Math.min(250, Math.max(0, deadline - Date.now())));
+        }
         // abort pending stream write when command is still stuck
-        const stuckCommand = this.activeCommand;
-        if (stuckCommand && this.activeWriter && typeof this.activeWriter.abort === 'function') {
-            // capture active writer
-            const activeWriter = this.activeWriter;
+        if (!commandSettled && activeCommand && writer && typeof writer.abort === 'function') {
             // start write abort
-            const abort = Promise.resolve().then(() => activeWriter.abort('Command cancelled')).then(() => undefined, () => undefined);
+            const abort = Promise.resolve().then(() => writer.abort('Command cancelled')).then(() => undefined, () => undefined);
             // wait for write abort
             await this.waitFor(abort, Math.max(0, deadline - Date.now()));
             // wait for command to settle after write abort
-            await this.waitFor(stuckCommand.then(() => undefined, () => undefined), Math.max(0, deadline - Date.now()));
+            await this.waitFor(activeCommand.then(() => undefined, () => undefined), Math.max(0, deadline - Date.now()));
         }
     }
 
@@ -613,10 +763,15 @@ export class UTracerService {
     }
 
     private runSerialCommand<T>(task: () => Promise<T>): Promise<T> {
+        // capture connection generation
+        const generation = this.connectionGeneration;
         // wait for previous command completion
         const previous = this.commandQueue;
         // execute and track command task
         const runTask = async () => {
+            // reject commands queued for a previous connection
+            if (generation !== this.connectionGeneration)
+                throw new Error('Serial connection changed');
             // start command task
             const command = task();
             // track active command

@@ -11,8 +11,8 @@ and ADC conversions, `UTracerReaderService` owns the measurement state machine, 
 provide setup, calibration, and curve-capture UI. The pure conversion functions have good unit
 tests.
 
-The branch's original P0 blockers are addressed in roadmap items #63–#70. Remaining work is P1/P2
-follow-ups (for example Web Serial disconnect handling) and hardware validation.
+The branch's original P0 blockers are addressed in roadmap items #63–#70. Web Serial disconnect
+handling is addressed by #73. Remaining work is P2 follow-ups and hardware validation.
 
 **P0 status update:** the roadmap P0 items (#63–#70) are implemented and covered by automated tests.
 Current live measurement behavior and safety notes are documented in [utracer.md](utracer.md); the
@@ -22,7 +22,7 @@ hardware validation checks remain manual and are tracked under the validation ma
 
 All commands were run inside the project devcontainer:
 
-- `npm test -- --watch=false --browsers=ChromeHeadlessCI`: **730/730 passing**.
+- `npm test -- --watch=false --browsers=ChromeHeadlessCI`: **882/882 passing**.
 - `tsc -p tsconfig.app.json --noEmit`: passes.
 - `tsc -p tsconfig.spec.json --noEmit`: passes after updating the stale uTracer spec.
 - `npm run lint`: passes.
@@ -92,7 +92,7 @@ calls `fileAnalysis(file)`. As a result, file-level fields such as `file.es`, `f
 generated circuit. Run `fileAnalysis` on the generated file before emitting it, or set the needed
 file-level constants explicitly.
 
-### 5. Serial cleanup and heater fail-safes are missing (resolved by #67; Web Serial disconnect event remains #73)
+### 5. Serial cleanup and heater fail-safes are missing (resolved by #67 and #73)
 
 - `UTracerReaderService` has no `OnDestroy` cleanup.
 - `UTracerComponent` does not abort an in-flight measurement or turn the heater off on destroy.
@@ -133,11 +133,12 @@ an unhandled rejection or a stuck stream. Also, `sendCommandWithResponse` only h
 timeout; a device that trickles bytes could keep the loop alive indefinitely. Add an overall
 deadline, and cancel/close the reader on timeout.
 
-### 9. No serial disconnect handling
+### 9. No serial disconnect handling (resolved by #73)
 
-`isConnected()` only checks whether the port object is non-null. If the cable is unplugged,
-`navigator.serial` fires a `disconnect` event that is not handled. The UI can continue to offer
-actions against a dead port. Listen for `disconnect`, reset the service state, and notify the user.
+`UTracerService` now listens for `navigator.serial` `disconnect` events, checks `readable` and
+`writable` stream openness in `isConnected()`, cancels pending reads and writes with bounded
+cleanup, resets connection state, warns the user, closes the uTracer dialog so hardware actions
+stop, and supports reconnecting without reloading the page. See [utracer.md](utracer.md).
 
 ### 10. Dead UI/state code
 
@@ -174,9 +175,9 @@ They have compiled so far, but should be cleaned up.
 - The measurement flow automatically turns the heater off after a successful sweep and returns to idle (resolved by #67).
 - `pagehide` and `beforeunload` heater-off shutdown paths are wired in the measurement and setup components (resolved by #67).
 
-## Suggested merge order (P0 items 1–6 addressed; item 7 serial logging gated, dead UI state remains #87; items 8–9 remain open)
+## Suggested merge order (P0 items 1–6 addressed; item 7 serial logging gated, dead UI state remains #87)
 
-1. Keep the suite green (currently 730/730) and add tests for each fix below.
+1. Keep the suite green (currently 882/882) and add tests for each fix below.
 2. Fix compliance/gain propagation and the sweep off-by-one.
 3. Decide raw vs compensated currents and run one measurement against a real tube.
 4. Add `fileAnalysis` before importing the generated file.
