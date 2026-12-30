@@ -93,11 +93,11 @@ This project is developed inside the devcontainer defined in `.devcontainer/devc
 - Dependencies: npm, pinned by `package-lock.json`; `.npmrc` sets `legacy-peer-deps=true`
 - Firestore rules tests (`test/firestore-rules.test.mjs`) run against the Firestore emulator:
   - Prerequisites: Java 21+ and port 8080 free
-  - Install the test helper without touching `package.json` or the lockfile: `npm install --no-save --package-lock=false @firebase/rules-unit-testing@^4.0.1`
+  - `@firebase/rules-unit-testing` and `firebase-tools` are devDependencies installed by `npm ci --legacy-peer-deps`
   - Run: `npm run test:rules`
   - Run these whenever `firestore.rules` or Firebase access code changes
 - Unit tests must be self-contained: no helper functions, no test utilities; test doubles are the only shared objects. The checked-in `.utd` measurement files under `src/test-assets/` are the allowed shared inputs.
-- CI (`.github/workflows/default.yml`) runs the unit tests with coverage and then the production build; `.github/workflows/main.yml` runs tests and deploys `main` to GitHub Pages.
+- CI (`.github/workflows/default.yml`) runs the linter, unit tests with coverage, Firestore rules emulator tests, and the production build; `.github/workflows/main.yml` runs tests and deploys `main` to GitHub Pages.
 - All commands run inside the devcontainer.
 
 ## Workflow

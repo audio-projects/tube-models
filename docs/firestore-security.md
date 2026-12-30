@@ -27,18 +27,17 @@ npx firebase-tools deploy --only firestore:rules
 ## Running the emulator tests
 
 Prerequisites: Node.js 22+, Java 21+ (required by the Firestore emulator), and port 8080 free.
-The tests live in `test/firestore-rules.test.mjs` and use the Firebase rules unit-testing library.
+The tests live in `test/firestore-rules.test.mjs` and use `@firebase/rules-unit-testing` and `firebase-tools`, which are declared as devDependencies and pinned in `package-lock.json`.
 
 ```bash
-# install the test helper without touching package.json or the lockfile
-# (v4 is the release line that supports the project's Firebase 11 SDK)
-npm install --no-save --package-lock=false @firebase/rules-unit-testing@^4.0.1
+# install the project dependencies, including the rules test tooling
+npm ci --legacy-peer-deps
 
 # start the Firestore emulator, run the tests, and shut it down
 npm run test:rules
 ```
 
-The script starts a demo project, so no Firebase login is required. It checks that:
+The script runs the locally installed Firebase CLI against a demo project, so no Firebase login or separate package install is required; the Firestore emulator JAR is downloaded automatically on first use. The `firestore-rules` job in `.github/workflows/default.yml` runs the same command in CI with Java 21. The checks confirm that:
 
 - anonymous users can read but cannot write;
 - users cannot create a tube under another user's identity;
