@@ -4,6 +4,13 @@ const fileParserColumns = ['Point', 'Ia (mA)', 'Vg (V)', 'Va (V)', 'Vs (V)', 'Is
 const fileParserFields = ['index', 'ip', 'eg', 'ep', 'es', 'is', 'eh'];
 const fileParserSeriesColumn = 'Curve';
 
+// Welford statistics accumulator
+interface WelfordStats {
+    count: number;
+    mean: number;
+    m2: number;
+}
+
 export const fileAnalysis = function (file: File): File {
     // initialize file
     file.measurementType = 'UNKNOWN';
@@ -14,7 +21,29 @@ export const fileAnalysis = function (file: File): File {
         return Math.abs(deviation) <= Math.abs(mean * 0.01);
     };
     const isEquivalent = function (mean1: number, mean2: number) {
-        return Math.abs(mean1 - mean2) <= mean1 * 0.01;
+        // compare means using absolute 1% tolerance
+        return Math.abs(mean1 - mean2) <= Math.abs(mean1) * 0.01;
+    };
+    const createStats = function (): WelfordStats {
+        // return empty Welford accumulator
+        return { count: 0, mean: 0, m2: 0 };
+    };
+    const addValue = function (stats: WelfordStats, value: number | undefined) {
+        // skip missing and non-finite values
+        if (value === undefined || !Number.isFinite(value))
+            return;
+        // increment the accumulator count
+        stats.count++;
+        // update the Welford mean and sum of squared differences
+        const delta = value - stats.mean;
+        stats.mean = stats.mean + delta / stats.count;
+        stats.m2 = stats.m2 + delta * (value - stats.mean);
+    };
+    const getDeviation = function (stats: WelfordStats) {
+        // use zero variance for fewer than two values
+        const variance = stats.count > 1 ? stats.m2 / (stats.count - 1) : 0;
+        // return the standard deviation
+        return Math.sqrt(variance);
     };
     // some constants
     const epFlag = 1;
@@ -25,174 +54,103 @@ export const fileAnalysis = function (file: File): File {
     const isFlag = 32;
     // file statistics
     let flags = epFlag | egFlag | esFlag | ehFlag | ipFlag | isFlag;
-    let epFileMean = 0;
-    let epFileM2 = 0;
-    let esFileMean = 0;
-    let esFileM2 = 0;
-    let egFileMean = 0;
-    let egFileM2 = 0;
-    let ehFileMean = 0;
-    let ehFileM2 = 0;
-    let ipFileMean = 0;
-    let ipFileM2 = 0;
-    let isFileMean = 0;
-    let isFileM2 = 0;
-    // total points count
-    let fn = 0;
+    const epFileStats = createStats();
+    const esFileStats = createStats();
+    const egFileStats = createStats();
+    const ehFileStats = createStats();
+    const ipFileStats = createStats();
+    const isFileStats = createStats();
     // loop series
     for (const series of file.series) {
-        // valid points count
-        let n = 0;
         // series statistics
-        let epMean = 0;
-        let epM2 = 0;
-        let esMean = 0;
-        let esM2 = 0;
-        let egMean = 0;
-        let egM2 = 0;
-        let ehMean = 0;
-        let ehM2 = 0;
-        let ipMean = 0;
-        let ipM2 = 0;
-        let isMean = 0;
-        let isM2 = 0;
+        const epStats = createStats();
+        const esStats = createStats();
+        const egStats = createStats();
+        const ehStats = createStats();
+        const ipStats = createStats();
+        const isStats = createStats();
         // loop points
         for (const point of series.points) {
-            // increment counts
-            n++;
-            fn++;
-            // update ep estatistics
-            if (point.ep) {
-                // series ep statistics
-                const d1 = point.ep - epMean;
-                epMean = epMean + d1 / n;
-                epM2 = epM2 + d1 * (point.ep - epMean);
-                // file ep statistics
-                const df1 = point.ep - epFileMean;
-                epFileMean = epFileMean + df1 / fn;
-                epFileM2 = epFileM2 + df1 * (point.ep - epFileMean);
-            }
-            // update es statistics
-            if (point.es) {
-                // series es statistics
-                const d2 = point.es - esMean;
-                esMean = esMean + d2 / n;
-                esM2 = esM2 + d2 * (point.es - esMean);
-                // file es statistics
-                const df2 = point.es - esFileMean;
-                esFileMean = esFileMean + df2 / fn;
-                esFileM2 = esFileM2 + df2 * (point.es - esFileMean);
-            }
-            // update eg statistics
-            if (point.eg) {
-                // series eg statistics
-                const d3 = point.eg - egMean;
-                egMean = egMean + d3 / n;
-                egM2 = egM2 + d3 * (point.eg - egMean);
-                // file eg statistics
-                const df3 = point.eg - egFileMean;
-                egFileMean = egFileMean + df3 / fn;
-                egFileM2 = egFileM2 + df3 * (point.eg - egFileMean);
-            }
-            // update eh statistics
-            if (point.eh) {
-                // series eh statistics
-                const d4 = point.eh - ehMean;
-                ehMean = ehMean + d4 / n;
-                ehM2 = ehM2 + d4 * (point.eh - ehMean);
-                // file eh statistics
-                const df4 = point.eh - ehFileMean;
-                ehFileMean = ehFileMean + df4 / fn;
-                ehFileM2 = ehFileM2 + df4 * (point.eh - ehFileMean);
-            }
-            // update ip statistics
-            if (point.ip) {
-                // series ip statistics
-                const d5 = point.ip - ipMean;
-                ipMean = ipMean + d5 / n;
-                ipM2 = ipM2 + d5 * (point.ip - ipMean);
-                // file ip statistics
-                const df5 = point.ip - ipFileMean;
-                ipFileMean = ipFileMean + df5 / fn;
-                ipFileM2 = ipFileM2 + df5 * (point.ip - ipFileMean);
-            }
-            // update is statistics
-            if (point.is) {
-                // series is statistics
-                const d6 = point.is - isMean;
-                isMean = isMean + d6 / n;
-                isM2 = isM2 + d6 * (point.is - isMean);
-                // file is statistics
-                const df6 = point.is - isFileMean;
-                isFileMean = isFileMean + df6 / fn;
-                isFileM2 = isFileM2 + df6 * (point.is - isFileMean);
-            }
+            // update ep series statistics
+            addValue(epStats, point.ep);
+            // update ep file statistics
+            addValue(epFileStats, point.ep);
+            // update es series statistics
+            addValue(esStats, point.es);
+            // update es file statistics
+            addValue(esFileStats, point.es);
+            // update eg series statistics
+            addValue(egStats, point.eg);
+            // update eg file statistics
+            addValue(egFileStats, point.eg);
+            // update eh series statistics
+            addValue(ehStats, point.eh);
+            // update eh file statistics
+            addValue(ehFileStats, point.eh);
+            // update ip series statistics
+            addValue(ipStats, point.ip);
+            // update ip file statistics
+            addValue(ipFileStats, point.ip);
+            // update is series statistics
+            addValue(isStats, point.is);
+            // update is file statistics
+            addValue(isFileStats, point.is);
         }
-        // ep mean, variance and standard deviation
-        const epVariance = epM2 / (n - 1);
-        const epDeviation = Math.sqrt(epVariance);
-        const epConstant = isConstantValue(epMean, epDeviation);
+        // ep deviation and constant check
+        const epDeviation = getDeviation(epStats);
+        const epConstant = isConstantValue(epStats.mean, epDeviation);
         if (epConstant)
-            series.ep = epMean;
+            series.ep = epStats.mean;
         else
             flags = flags & ~epFlag;
-        // es mean, variance and standard deviation
-        const esVariance = esM2 / (n - 1);
-        const esDeviation = Math.sqrt(esVariance);
-        const esConstant = isConstantValue(esMean, esDeviation);
+        // es deviation and constant check
+        const esDeviation = getDeviation(esStats);
+        const esConstant = isConstantValue(esStats.mean, esDeviation);
         if (esConstant)
-            series.es = esMean;
+            series.es = esStats.mean;
         else
             flags = flags & ~esFlag;
-        // eg mean, variance and standard deviation
-        const egVariance = egM2 / (n - 1);
-        const egDeviation = Math.sqrt(egVariance);
-        const egConstant = isConstantValue(egMean, egDeviation);
+        // eg deviation and constant check
+        const egDeviation = getDeviation(egStats);
+        const egConstant = isConstantValue(egStats.mean, egDeviation);
         if (egConstant)
-            series.eg = egMean;
+            series.eg = egStats.mean;
         else
             flags = flags & ~egFlag;
-        // eh mean, variance and standard deviation
-        const ehVariance = ehM2 / (n - 1);
-        const ehDeviation = Math.sqrt(ehVariance);
-        const ehConstant = isConstantValue(ehMean, ehDeviation);
+        // eh deviation and constant check
+        const ehDeviation = getDeviation(ehStats);
+        const ehConstant = isConstantValue(ehStats.mean, ehDeviation);
         if (ehConstant)
-            series.eh = ehMean;
+            series.eh = ehStats.mean;
         else
             flags = flags & ~ehFlag;
-        // ip mean, variance and standard deviation
-        const ipVariance = ipM2 / (n - 1);
-        const ipDeviation = Math.sqrt(ipVariance);
-        const ipConstant = isConstantValue(ipMean, ipDeviation);
+        // ip deviation and constant check
+        const ipDeviation = getDeviation(ipStats);
+        const ipConstant = isConstantValue(ipStats.mean, ipDeviation);
         if (ipConstant)
-            series.ip = ipMean;
+            series.ip = ipStats.mean;
         else
             flags = flags & ~ipFlag;
-        // is mean, variance and standard deviation
-        const isVariance = isM2 / (n - 1);
-        const isDeviation = Math.sqrt(isVariance);
-        const isConstant = isConstantValue(isMean, isDeviation);
+        // is deviation and constant check
+        const isDeviation = getDeviation(isStats);
+        const isConstant = isConstantValue(isStats.mean, isDeviation);
         if (isConstant)
-            series.is = isMean;
+            series.is = isStats.mean;
         else
             flags = flags & ~isFlag;
     }
-    // ep mean, variance and standard deviation
-    const epFileVariance = epFileM2 / (fn - 1);
-    const epFileDeviation = Math.sqrt(epFileVariance);
-    const epFileConstant = isConstantValue(epFileMean, epFileDeviation);
-    // es mean, variance and standard deviation
-    const esFileVariance = esFileM2 / (fn - 1);
-    const esFileDeviation = Math.sqrt(esFileVariance);
-    const esFileConstant = isConstantValue(esFileMean, esFileDeviation);
-    // eg mean, variance and standard deviation
-    const egFileVariance = egFileM2 / (fn - 1);
-    const egFileDeviation = Math.sqrt(egFileVariance);
-    const egFileConstant = isConstantValue(egFileMean, egFileDeviation);
-    // eh mean, variance and standard deviation
-    const ehFileVariance = ehFileM2 / (fn - 1);
-    const ehFileDeviation = Math.sqrt(ehFileVariance);
-    const ehFileConstant = isConstantValue(ehFileMean, ehFileDeviation);
+    // ep file deviation and constant check
+    const epFileDeviation = getDeviation(epFileStats);
+    const epFileConstant = isConstantValue(epFileStats.mean, epFileDeviation);
+    // es file deviation and constant check
+    const esFileDeviation = getDeviation(esFileStats);
+    const esFileConstant = isConstantValue(esFileStats.mean, esFileDeviation);
+    // eg file deviation and constant check
+    const egFileDeviation = getDeviation(egFileStats);
+    const egFileConstant = isConstantValue(egFileStats.mean, egFileDeviation);
+    // eh file deviation and constant check
+    const ehFileDeviation = getDeviation(ehFileStats);
+    const ehFileConstant = isConstantValue(ehFileStats.mean, ehFileDeviation);
     // check "eh" is constant in file
     if ((flags & ehFlag) !== 0 && ehFileConstant) {
         // check "es" is constant in file
@@ -200,35 +158,35 @@ export const fileAnalysis = function (file: File): File {
             // check "eg" is constant in series and "ep" is variable
             if ((flags & egFlag) !== 0 && !egFileConstant && !epFileConstant) {
                 // check screen current is present
-                if (isFileMean !== 0) {
+                if (isFileStats.mean !== 0) {
                     // Ia(Va, Vg), Is(Va, Vg) with Vs, Vh constant
                     file.measurementType = 'IPIS_VA_VG_VS_VH';
-                    file.measurementTypeLabel = `Ia(Va, Vg), Is(Va, Vg) with Vs≈${esFileMean.toFixed(1)}V, Vh≈${ehFileMean.toFixed(1)}V`;
-                    file.es = esFileMean;
-                    file.eh = ehFileMean;
+                    file.measurementTypeLabel = `Ia(Va, Vg), Is(Va, Vg) with Vs≈${esFileStats.mean.toFixed(1)}V, Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                    file.es = esFileStats.mean;
+                    file.eh = ehFileStats.mean;
                 }
                 else {
                     // Ia(Va, Vg) with Vh constant
                     file.measurementType = 'IP_VA_VG_VH';
-                    file.measurementTypeLabel = `Ia(Va, Vg) with Vh≈${ehFileMean.toFixed(1)}V`;
-                    file.eh = ehFileMean;
+                    file.measurementTypeLabel = `Ia(Va, Vg) with Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                    file.eh = ehFileStats.mean;
                 }
             }
             // check "ep" is constant in series and "eg" is variable
             else if ((flags & epFlag) !== 0 && !epFileConstant && !egFileConstant) {
                 // check screen current is present
-                if (isFileMean !== 0) {
+                if (isFileStats.mean !== 0) {
                     // Ia(Vg, Va), Is(Vg, Va) with Vs, Vh constant
                     file.measurementType = 'IPIS_VG_VA_VS_VH';
-                    file.measurementTypeLabel = `Ia(Vg, Va), Is(Vg, Va) with Vs≈${esFileMean.toFixed(1)}V, Vh≈${ehFileMean.toFixed(1)}V`;
-                    file.es = esFileMean;
-                    file.eh = ehFileMean;
+                    file.measurementTypeLabel = `Ia(Vg, Va), Is(Vg, Va) with Vs≈${esFileStats.mean.toFixed(1)}V, Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                    file.es = esFileStats.mean;
+                    file.eh = ehFileStats.mean;
                 }
                 else {
                     // Ia(Vg, Va) with Vh constant
                     file.measurementType = 'IP_VG_VA_VH';
-                    file.measurementTypeLabel = `Ia(Vg, Va) with Vh≈${ehFileMean.toFixed(1)}V`;
-                    file.eh = ehFileMean;
+                    file.measurementTypeLabel = `Ia(Vg, Va) with Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                    file.eh = ehFileStats.mean;
                 }
             }
         }
@@ -238,17 +196,17 @@ export const fileAnalysis = function (file: File): File {
             if ((flags & egFlag) !== 0 && !egFileConstant && !esFileConstant) {
                 // Ia(Vs, Vg), Is(Vs, Vg) with Vs, Vh constant
                 file.measurementType = 'IPIS_VS_VG_VA_VH';
-                file.measurementTypeLabel = `Ia(Vs, Vg), Is(Vs, Vg) with Va≈${epFileMean.toFixed(1)}V, Vh≈${ehFileMean.toFixed(1)}V`;
-                file.ep = epFileMean;
-                file.eh = ehFileMean;
+                file.measurementTypeLabel = `Ia(Vs, Vg), Is(Vs, Vg) with Va≈${epFileStats.mean.toFixed(1)}V, Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                file.ep = epFileStats.mean;
+                file.eh = ehFileStats.mean;
             }
             // check "es" is constant in series and "eg" is variable
             else if ((flags & esFlag) !== 0 && !esFileConstant && !egFileConstant) {
                 // Ia(Vg, Vs), Is(Vg, Vs) with Va, Vh constant
                 file.measurementType = 'IPIS_VG_VS_VA_VH';
-                file.measurementTypeLabel = `Ia(Vg, Vs), Is(Vg, Vs) with Va≈${epFileMean.toFixed(1)}V, Vh≈${ehFileMean.toFixed(1)}V`;
-                file.ep = epFileMean;
-                file.eh = ehFileMean;
+                file.measurementTypeLabel = `Ia(Vg, Vs), Is(Vg, Vs) with Va≈${epFileStats.mean.toFixed(1)}V, Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                file.ep = epFileStats.mean;
+                file.eh = ehFileStats.mean;
             }
         }
         // check "eg" is constant in file
@@ -257,26 +215,26 @@ export const fileAnalysis = function (file: File): File {
             if ((flags & esFlag) !== 0 && !esFileConstant && !epFileConstant) {
                 // I(Va, Vs) with Vg, Vh constant
                 file.measurementType = 'IPIS_VA_VS_VG_VH';
-                file.measurementTypeLabel = `Ia(Va, Vs), Is(Va, Vs) with Vg≈${egFileMean.toFixed(1)}V, Vh≈${ehFileMean.toFixed(1)}V`;
-                file.eg = egFileMean;
-                file.eh = ehFileMean;
+                file.measurementTypeLabel = `Ia(Va, Vs), Is(Va, Vs) with Vg≈${egFileStats.mean.toFixed(1)}V, Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                file.eg = egFileStats.mean;
+                file.eh = ehFileStats.mean;
             }
         }
         // check "ep" = "es" in file
-        else if (isEquivalent(epFileMean, esFileMean)) {
+        else if (isEquivalent(epFileStats.mean, esFileStats.mean)) {
             // check ep is constant in series
             if ((flags & epFlag) !== 0 && !epFileConstant && !egFileConstant) {
                 // I(Vg, Va=Vs) with Vh constant
                 file.measurementType = 'IPIS_VG_VAVS_VH';
-                file.measurementTypeLabel = `Ia(Vg, Va=Vs) + Is(Vg, Va=Vs) with Vh≈${ehFileMean.toFixed(1)}V`;
-                file.eh = ehFileMean;
+                file.measurementTypeLabel = `Ia(Vg, Va=Vs) + Is(Vg, Va=Vs) with Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                file.eh = ehFileStats.mean;
             }
             // check eg is constant in series
             else if ((flags & egFlag) !== 0 && !egFileConstant && !epFileConstant) {
                 // Ip(Va=Vs, Vg) with Vh constant
                 file.measurementType = 'IPIS_VAVS_VG_VH';
-                file.measurementTypeLabel = `Ia(Va=Vs, Vg) + Is(Va=Vs, Vg) with Vh≈${ehFileMean.toFixed(1)}V`;
-                file.eh = ehFileMean;
+                file.measurementTypeLabel = `Ia(Va=Vs, Vg) + Is(Va=Vs, Vg) with Vh≈${ehFileStats.mean.toFixed(1)}V`;
+                file.eh = ehFileStats.mean;
             }
         }
     }

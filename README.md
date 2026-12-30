@@ -473,6 +473,7 @@ Automatic detection of uTracer measurement configurations:
 - **IP_VA_VG_VH**: Plate current vs plate/grid voltage with constant heater
 - **Multi-Grid Analysis**: Support for complex pentode and tetrode measurements
 - **Family of Curves**: Multiple constant-parameter sweeps for comprehensive characterization
+- **Statistical Analysis**: Zero values are included as valid measurements, undefined or non-finite values are skipped per field, single-point or empty series use zero variance (no `NaN`), and equivalent constant voltages are matched within an absolute 1% tolerance
 
 ## SPICE Model Generation
 
