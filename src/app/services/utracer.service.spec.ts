@@ -781,11 +781,68 @@ describe('UTracerService', () => {
             await expectAsync(promise).toBeRejectedWithError(/Expected 38 hexadecimal characters, Received 39 characters/);
         });
 
+        it('rejects a truncated response when the stream closes early', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            let sentResponse = false;
+            port.reader.read.and.callFake(() => {
+                // return queued echo characters first
+                const echo = port.echoQueue.shift();
+                // serve echo char while available
+                if (echo !== undefined)
+                    return Promise.resolve({ value: new TextEncoder().encode(echo), done: false } as ReadableStreamReadResult<Uint8Array>);
+                // serve the truncated response once
+                if (!sentResponse) {
+                    // mark response sent
+                    sentResponse = true;
+                    // return 37 hex characters
+                    return Promise.resolve({ value: new TextEncoder().encode('000102030405060708090A0B0C0D0E0F10111'), done: false } as ReadableStreamReadResult<Uint8Array>);
+                }
+                // close the stream
+                return Promise.resolve({ value: undefined, done: true } as ReadableStreamReadResult<Uint8Array>);
+            });
+            // act
+            const promise = service.ping();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/uTracer response invalid\. Expected 38 hexadecimal characters, Received 37 characters: .*Serial stream closed/);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('rejects a non-hex response before 38 characters arrive', async () => {
+            // arrange
+            const port = new FakeSerialPort('00G');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const promise = service.ping();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/uTracer response invalid\. Expected 38 hexadecimal characters, Received 3 characters: 00G/);
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
         it('cancels a timed-out read without leaving the lock held', async () => {
             // arrange
             const port = new FakeSerialPort();
             (service as unknown as { port: SerialPort | null }).port = port;
             port.reader.read.and.callFake(() => new Promise<ReadableStreamReadResult<Uint8Array>>(() => undefined));
+            const command = new Uint8Array([0x50, 0, 0, 0, 0, 0, 0, 0, 0]);
+            // act
+            const promise = (service as unknown as { sendCommandWithResponse: (value: Uint8Array, averaging: Averaging, timeout: number) => Promise<AdcData> }).sendCommandWithResponse(command, 0x40, 20);
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Read timeout/);
+            expect(port.reader.cancel).toHaveBeenCalled();
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('releases locks when cancelling a timed-out read rejects', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            port.reader.read.and.callFake(() => new Promise<ReadableStreamReadResult<Uint8Array>>(() => undefined));
+            port.reader.cancel.and.callFake(() => Promise.reject(new Error('cancel failed')));
             const command = new Uint8Array([0x50, 0, 0, 0, 0, 0, 0, 0, 0]);
             // act
             const promise = (service as unknown as { sendCommandWithResponse: (value: Uint8Array, averaging: Averaging, timeout: number) => Promise<AdcData> }).sendCommandWithResponse(command, 0x40, 20);

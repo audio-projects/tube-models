@@ -953,6 +953,13 @@ export class UTracerService {
             console.log(message, ...args);
     }
 
+    private invalidResponseError(response: string, reason?: string): Error {
+        // append close reason when available
+        const detail = reason ? ` (${reason})` : '';
+        // build malformed response error
+        return new Error(`uTracer response invalid. Expected 38 hexadecimal characters, Received ${response.length} characters: ${response}${detail}`);
+    }
+
     /**
      * Read data from the serial port with a timeout
      * @param reader The readable stream reader for the serial port
@@ -971,6 +978,8 @@ export class UTracerService {
         let timedOut = false;
         // pending read
         const readPromise = reader.read();
+        // prevent unhandled rejection when the pending read settles after timeout
+        void readPromise.catch(() => undefined);
         // timeout promise
         const timeoutPromise = new Promise<never>((_, reject) => {
             // create timer
@@ -1200,16 +1209,30 @@ export class UTracerService {
                 // check overall deadline
                 if (remaining <= 0)
                     return Promise.reject(new Error('uTracer command response timeout'));
-                // read data
-                const data = await this.read(reader, remaining);
+                // response data
+                let data: Uint8Array;
+                try {
+                    // read next response chunk
+                    data = await this.read(reader, remaining);
+                }
+                catch (error) {
+                    // report truncated response when the stream closes early
+                    if (error instanceof Error && error.message.includes('Serial stream closed'))
+                        return Promise.reject(this.invalidResponseError(commandResponse, error.message));
+                    // propagate other read failures
+                    throw error;
+                }
                 // append data
                 commandResponse += decoder.decode(data);
+                // reject non-hex or oversized response immediately
+                if (!/^[0-9A-F]*$/.test(commandResponse) || commandResponse.length > 38)
+                    return Promise.reject(this.invalidResponseError(commandResponse));
             }
             // log data
             this.debugLog(`uTracer <= ${commandResponse}`);
             // validate response shape
             if (!/^[0-9A-F]{38}$/.test(commandResponse))
-                return Promise.reject(new Error(`uTracer response invalid. Expected 38 hexadecimal characters, Received ${commandResponse.length} characters: ${commandResponse}`));
+                return Promise.reject(this.invalidResponseError(commandResponse));
             // response
             const response = commandResponse.match(/.{2}/g)?.map(byteStr => parseInt(byteStr, 16)) ?? [];
             // validate response length

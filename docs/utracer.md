@@ -10,6 +10,7 @@ The uTracer measurement dialog captures characteristic sweeps directly over Web 
 - Completed measurement files are analyzed with the same parser used for imported `.utd` files before being added to the tube, so file-level constants such as screen and heater voltage are populated for circuit export.
 - The heater is turned off automatically after a sweep completes or is aborted. Closing or destroying the measurement/setup dialogs, hiding or unloading the page, and disconnecting the serial port attempt a bounded safe shutdown (heater off, end command, and port close where appropriate), with a 1 s shutdown timeout on disconnect.
 - Serial protocol logging is disabled by default. Enable it for debugging by setting the persisted `utracer.debug` setting (`tube_models_utracer.debug` in browser local storage) to `true`.
+- Serial commands run under an overall deadline. Timed-out reads cancel the pending reader and release stream locks, and responses must be exactly 38 uppercase hexadecimal characters; malformed, truncated, or non-hex responses are rejected with an explicit error before parsing.
 - Manual hardware checks (selected compliance limit enforced, calibrated current matching V/R with a known load resistor, and heater voltage dropping to 0 V when navigating away) require a real uTracer and are tracked in the validation matrix issue.
 
 ## Equipment Required
