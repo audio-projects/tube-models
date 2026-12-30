@@ -94,6 +94,43 @@ describe('UTracerSetupComponent', () => {
             expect(uTracerService.plateVoltageGain).toBe(1.0);
             expect(uTracerService.screenCurrentGain).toBe(1.0);
         });
+
+        it('renders the negative voltage gain slider with the configured calibration', () => {
+            // arrange
+            uTracerService.negativeVoltageGain = 1.05;
+            // act
+            fixture.detectChanges();
+            const input = fixture.nativeElement.querySelector('#negative-voltage-gain') as HTMLInputElement;
+            // assert
+            expect(input).not.toBeNull();
+            expect(input.min).toBe('0.9');
+            expect(input.max).toBe('1.1');
+            expect(input.step).toBe('0.0001');
+            expect(fixture.nativeElement.textContent).toContain('Negative Voltage Gain');
+            expect(fixture.nativeElement.textContent).toContain('1.0500');
+        });
+
+        it('restores the initial negative voltage gain on reset', () => {
+            // arrange
+            uTracerService.negativeVoltageGain = 1.05;
+            fixture.detectChanges();
+            component.negativeVoltageGain = 0.9;
+            // act
+            component.onReset();
+            // assert
+            expect(component.negativeVoltageGain).toBe(1.05);
+            expect(uTracerService.negativeVoltageGain).toBe(1.05);
+        });
+
+        it('updates the service when the negative voltage gain changes', () => {
+            // arrange
+            fixture.detectChanges();
+            component.negativeVoltageGain = 1.05;
+            // act
+            component.onNegativeVoltageGainChange();
+            // assert
+            expect(uTracerService.negativeVoltageGain).toBe(1.05);
+        });
     });
 
     describe('read and measure flow', () => {

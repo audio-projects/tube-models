@@ -95,6 +95,7 @@ export class UTracerService {
 
     // calibration fields
     private _powerSupplyVoltageGain = this.settingsService.get<number>('utracer.calibration.powerSupplyVoltageGain') ?? 1.0;
+    private _negativeVoltageGain = this.settingsService.get<number>('utracer.calibration.negativeVoltageGain') ?? 1.0;
 
     // plate & screen calibration fields
     private _plateVoltageGain = this.settingsService.get<number>('utracer.calibration.plateVoltageGain') ?? 1.0;
@@ -303,6 +304,24 @@ export class UTracerService {
         // set and persist value
         this._powerSupplyVoltageGain = value;
         this.settingsService.set('utracer.calibration.powerSupplyVoltageGain', value);
+    }
+
+    /**
+     * Get the calibration gain factor for negative voltage measurements
+     * @returns Negative voltage gain multiplier (default: 1.0)
+     */
+    get negativeVoltageGain(): number {
+        return this._negativeVoltageGain;
+    }
+
+    /**
+     * Set the negative voltage calibration gain and persist to settings
+     * @param value Negative voltage gain multiplier
+     */
+    set negativeVoltageGain(value: number) {
+        // set and persist value
+        this._negativeVoltageGain = value;
+        this.settingsService.set('utracer.calibration.negativeVoltageGain', value);
     }
 
     /**
@@ -1434,12 +1453,12 @@ export class UTracerService {
     /**
      * Convert 10-bit ADC value to negative (control grid) voltage
      * The negative boost converter supplies a fixed -40 V during firmware initialization
-     * Applies calibration gain to correct for hardware variations
+     * Applies the negative voltage calibration gain to correct for hardware variations
      *
      * @param adcData The raw ADC measurement data from the uTracer
      * @returns Negative voltage in volts (typically around -40 V)
      */
     readNegativeVoltage(adcData: AdcData): number {
-        return (5 * (adcData.negativePowerSupplyVoltageValue / 1023 - 1) / this.negativeVoltageDivider + 5);
+        return this.negativeVoltageGain * (5 * (adcData.negativePowerSupplyVoltageValue / 1023 - 1) / this.negativeVoltageDivider + 5);
     }
 }

@@ -37,6 +37,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
     uTracerVersion!: string;
 
     powerSupplyVoltageGain!: number;
+    negativeVoltageGain!: number;
 
     plateVoltageGain!: number;
     plateSaturationVoltage!: number;
@@ -52,6 +53,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
 
     // initial values for reset
     private initialPowerSupplyVoltageGain!: number;
+    private initialNegativeVoltageGain!: number;
     private initialPlateVoltageGain!: number;
     private initialPlateSaturationVoltage!: number;
     private initialScreenVoltageGain!: number;
@@ -147,6 +149,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
         this.uTracerVersion = this.uTracerService.hardwareVersion;
         // voltage/current calibration
         this.powerSupplyVoltageGain = this.uTracerService.powerSupplyVoltageGain;
+        this.negativeVoltageGain = this.uTracerService.negativeVoltageGain;
         this.plateVoltageGain = this.uTracerService.plateVoltageGain;
         this.plateSaturationVoltage = this.uTracerService.plateSaturationVoltage;
         this.screenVoltageGain = this.uTracerService.screenVoltageGain;
@@ -159,6 +162,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
         this.gridSaturationVoltage = this.uTracerService.gridSaturationVoltage;
         // store initial values
         this.initialPowerSupplyVoltageGain = this.powerSupplyVoltageGain;
+        this.initialNegativeVoltageGain = this.negativeVoltageGain;
         this.initialPlateVoltageGain = this.plateVoltageGain;
         this.initialPlateSaturationVoltage = this.plateSaturationVoltage;
         this.initialScreenVoltageGain = this.screenVoltageGain;
@@ -191,6 +195,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
     onReset() {
         // reset all gains to initial values
         this.powerSupplyVoltageGain = this.initialPowerSupplyVoltageGain;
+        this.negativeVoltageGain = this.initialNegativeVoltageGain;
         this.plateVoltageGain = this.initialPlateVoltageGain;
         this.plateSaturationVoltage = this.initialPlateSaturationVoltage;
         this.screenVoltageGain = this.initialScreenVoltageGain;
@@ -201,6 +206,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
         this.grid40VoltVoltageGain = this.initialGrid40VoltVoltageGain;
         // apply changes
         this.onPowerSupplyVoltageGainChange();
+        this.onNegativeVoltageGainChange();
         this.onPlateVoltageGainChange();
         this.onPlateSaturationVoltageChange();
         this.onScreenVoltageGainChange();
@@ -249,6 +255,10 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
 
     onPowerSupplyVoltageGainChange() {
         this.uTracerService.powerSupplyVoltageGain = this.powerSupplyVoltageGain;
+    }
+
+    onNegativeVoltageGainChange() {
+        this.uTracerService.negativeVoltageGain = this.negativeVoltageGain;
     }
 
     onGridSaturationVoltageChange() {

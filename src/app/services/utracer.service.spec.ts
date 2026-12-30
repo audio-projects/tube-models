@@ -247,6 +247,62 @@ describe('UTracerService', () => {
         });
     });
 
+    describe('UTracerService.readNegativeVoltage', () => {
+
+        it('returns expected negative voltage for ADC=647 using default calibration', () => {
+            // arrange
+            const adc: AdcData = { ...baseAdcData, negativePowerSupplyVoltageValue: 647 };
+            // act
+            const result = service.readNegativeVoltage(adc);
+            // assert
+            expect(result).toBeCloseTo(-40.024, 3);
+        });
+
+        it('respects custom negativeVoltageGain', () => {
+            // arrange
+            const adc: AdcData = { ...baseAdcData, negativePowerSupplyVoltageValue: 647 };
+            spyOnProperty(service, 'negativeVoltageGain', 'get').and.returnValue(1.1);
+            // act
+            const result = service.readNegativeVoltage(adc);
+            // assert
+            expect(result).toBeCloseTo(-44.027, 3);
+        });
+    });
+
+    describe('UTracerService.negativeVoltageGain', () => {
+
+        it('defaults to 1.0 when no calibration is stored', () => {
+            // act
+            const gain = service.negativeVoltageGain;
+            // assert
+            expect(gain).toBe(1.0);
+        });
+
+        it('persists the negative voltage gain to settings', () => {
+            // act
+            service.negativeVoltageGain = 1.05;
+            // assert
+            expect(service.negativeVoltageGain).toBe(1.05);
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.calibration.negativeVoltageGain', 1.05);
+        });
+
+        it('loads a persisted negative voltage gain on creation', () => {
+            // arrange
+            settingsService.get.and.callFake(((key: string) => key === 'utracer.calibration.negativeVoltageGain' ? 1.05 : null) as SettingsService['get']);
+            TestBed.resetTestingModule();
+            TestBed.configureTestingModule({
+                providers: [
+                    UTracerService,
+                    { provide: SettingsService, useValue: settingsService }
+                ]
+            });
+            // act
+            const loadedService = TestBed.inject(UTracerService);
+            // assert
+            expect(loadedService.negativeVoltageGain).toBe(1.05);
+        });
+    });
+
     describe('UTracerService.readPlateVoltage', () => {
 
         it('computes plate voltage when plate and power supply ADC are zero', () => {
@@ -738,6 +794,18 @@ describe('UTracerService', () => {
             expect(result.plateCurrentGain).toBe(200);
             expect(port.reader.releaseLock).toHaveBeenCalled();
             expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('applies the negative voltage gain when decoding a response', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            service.negativeVoltageGain = 1.1;
+            // act
+            const result = await service.ping();
+            // assert
+            expect(result.negativePowerSupplyVoltageValue).toBe(784);
+            expect(result.negativePowerSupplyVoltage).toBeCloseTo(-25.981, 3);
         });
 
         it('rejects echo mismatch when response does not match the command', async () => {

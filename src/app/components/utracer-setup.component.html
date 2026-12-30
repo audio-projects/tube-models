@@ -69,6 +69,12 @@
                 <input type="range" class="form-range" id="power-supply-voltage-gain" min="0.9" max="1.1" step="0.0001" [(ngModel)]="powerSupplyVoltageGain" (input)="onPowerSupplyVoltageGainChange()" [disabled]="!adcData || (uTracerReaderService.state !== 'idle' && uTracerReaderService.state !== 'ready')">
               </div>
 
+              <!-- Negative Voltage Gain -->
+              <div class="border rounded p-2 bg-light mb-2">
+                <label for="negative-voltage-gain" class="form-label d-block small mb-1">Negative Voltage Gain: {{negativeVoltageGain.toFixed(4)}}</label>
+                <input type="range" class="form-range" id="negative-voltage-gain" min="0.9" max="1.1" step="0.0001" [(ngModel)]="negativeVoltageGain" (input)="onNegativeVoltageGainChange()" [disabled]="!adcData || (uTracerReaderService.state !== 'idle' && uTracerReaderService.state !== 'ready')">
+              </div>
+
               <!-- Grid Calibration Group -->
               <div class="border rounded p-2 bg-light mb-2">
                 <div class="mb-1">
