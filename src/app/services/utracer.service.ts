@@ -325,17 +325,17 @@ export class UTracerService {
     }
 
     /**
-     * Get the grid voltage saturation threshold for voltage calculation
-     * Defines the minimum negative voltage below which grid current begins to flow
-     * @returns Grid saturation voltage in volts (default: -0.08V)
+     * Get the signed grid bias saturation offset used as the first range voltage intercept
+     * Matches the uTracer GUI Vgrid(sat) calibration value in volts
+     * @returns Grid saturation offset in volts (default: -0.08V)
      */
     get gridSaturationVoltage(): number {
         return this._gridSaturationVoltage;
     }
 
     /**
-     * Set the grid voltage saturation threshold and persist to settings
-     * @param value Grid saturation voltage in volts
+     * Set the signed grid bias saturation offset and persist to settings
+     * @param value Grid saturation offset in volts
      */
     set gridSaturationVoltage(value: number) {
         // set and persist value
@@ -344,7 +344,7 @@ export class UTracerService {
     }
 
     /**
-     * Get the calibration gain for grid voltage in the -4V to -1V range
+     * Get the calibration gain for the grid voltage at the -4V point and 0V to -4V range
      * @returns Grid 4 volt voltage gain multiplier (default: 1.0)
      */
     get grid4VoltVoltageGain(): number {
@@ -352,7 +352,7 @@ export class UTracerService {
     }
 
     /**
-     * Set the grid voltage calibration gain for -4V to -1V range and persist to settings
+     * Set the grid voltage calibration gain for the -4V point and 0V to -4V range and persist to settings
      * @param value Grid 4 volt voltage gain multiplier
      */
     set grid4VoltVoltageGain(value: number) {
@@ -362,7 +362,7 @@ export class UTracerService {
     }
 
     /**
-     * Get the calibration gain for grid voltage in the -40V to -4V range
+     * Get the calibration gain for the grid voltage in the -4V to -40V range and -4V point
      * @returns Grid 40 volt voltage gain multiplier (default: 1.0)
      */
     get grid40VoltVoltageGain(): number {
@@ -370,7 +370,7 @@ export class UTracerService {
     }
 
     /**
-     * Set the grid voltage calibration gain for -40V to -4V range and persist to settings
+     * Set the grid voltage calibration gain for the -4V to -40V range and -4V point and persist to settings
      * @param value Grid 40 volt voltage gain multiplier
      */
     set grid40VoltVoltageGain(value: number) {
@@ -816,35 +816,40 @@ export class UTracerService {
 
     /**
      * Calculate the 10-bit ADC bytes needed to set the grid voltage on the uTracer
-     * Uses piecewise linear interpolation with saturation thresholds and dual-range calibration:
-     * - Range 1 [-4V to 0V]: Uses grid4VoltVoltageGain and grid40VoltVoltageGain
-     * - Range 2 [-40V to -4V]: Uses grid40VoltVoltageGain only
-     * - Below saturation voltage: Returns 0 (no bias)
+     * Matches the uTracer GUI three-point grid calibration with two piecewise linear ranges:
+     * - Range 1 [0V to -4V]: line from (gridSaturationVoltage, 0) to (4, 4 * 1023 * grid40VoltVoltageGain * grid4VoltVoltageGain / 50)
+     * - Range 2 [-4V to -40V]: line from (4, 4 * 1023 * grid40VoltVoltageGain * grid4VoltVoltageGain / 50) to (40, 40 * 1023 * grid40VoltVoltageGain / 50)
+     * The saturation offset is a signed voltage-axis intercept; negative values (default -0.08V) intentionally add counts near 0V to compensate for grid output saturation
+     * Zero or positive grid voltage returns [0, 0] (grid bias off), so negative voltages just below 0V step to a nonzero offset code
      *
      * @param gridVoltage Target control grid voltage (must be ≤ 0V; positive values return [0,0])
      * @returns Array with [high byte, low byte] representing the 10-bit ADC value
      */
     calculateGridBytes(gridVoltage: number): [number, number] {
-        // only negative values allowed
+        // return grid bias off for zero and positive voltages
         if (gridVoltage >= 0)
             return [0, 0];
-        // -4 <= V <= 0, linear interpolation between 0V and -4V
-        if (gridVoltage >= -4) {
-            // line between point p0 = (Vsat, 0) and p1 = (4, 4 * 1023 * grid40VoltVoltageGain * grid4VoltVoltageGain / 50)
+        // grid voltage magnitude in volts
+        const absoluteGridVoltage = Math.abs(gridVoltage);
+        // four volt point code shared by both ranges
+        const fourVoltValue = 1023 * 4 * this.grid40VoltVoltageGain * this.grid4VoltVoltageGain / 50;
+        // first range 0V to -4V interpolates from the signed saturation intercept to the four volt point
+        if (absoluteGridVoltage <= 4) {
+            // signed saturation intercept in volts
             const x0 = this.gridSaturationVoltage;
-            const y0 = 0;
-            const x1 = 4;
-            const y1 = 1023 * 4 * this.grid40VoltVoltageGain * this.grid4VoltVoltageGain / 50;
-            // scaled bytes
-            return this.valueTo10BitBytes(Math.min(Math.floor((y1 - y0) * (Math.abs(gridVoltage) - x0) / (x1 - x0) + y0), 1023));
+            // interpolate between (x0, 0) and (4, fourVoltValue)
+            return this.valueTo10BitBytes(Math.min(Math.floor(fourVoltValue * (absoluteGridVoltage - x0) / (4 - x0)), 1023));
         }
-        // -40 < V <= -4, linear interpolation between -4V and -40V
+        // second range -4V to -40V interpolates from the four volt point to the forty volt point
         const x0 = 4;
-        const y0 = 1023 * 4 * this.grid40VoltVoltageGain * this.grid4VoltVoltageGain / 50;
+        // four volt point code
+        const y0 = fourVoltValue;
+        // forty volt point voltage magnitude
         const x1 = 40;
+        // forty volt point code
         const y1 = 1023 * 40 * this.grid40VoltVoltageGain / 50;
-        // scaled bytes
-        return this.valueTo10BitBytes(Math.min(Math.floor((y1 - y0) * (Math.abs(gridVoltage) - x0) / (x1 - x0) + y0), 1023));
+        // interpolate between (4, y0) and (40, y1)
+        return this.valueTo10BitBytes(Math.min(Math.floor((y1 - y0) * (absoluteGridVoltage - x0) / (x1 - x0) + y0), 1023));
     }
 
     /**
