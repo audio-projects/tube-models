@@ -1,4 +1,3 @@
-import { isUndefined } from 'mathjs';
 import { File, Series, Point } from '../files';
 
 const fileParserColumns = ['Point', 'Ia (mA)', 'Vg (V)', 'Va (V)', 'Vs (V)', 'Is (mA)', 'Vf (V)'];
@@ -322,7 +321,7 @@ export const fileParserService = function (name: string, text: string): File | u
                 const s = tokens[seriesColumnIndex];
                 let si = seriesIndex[s];
                 // find series index
-                if (isUndefined(si)) {
+                if (si === undefined) {
                     // set array index
                     si = seriesIndex[s] = series.length;
                     // initialize array
