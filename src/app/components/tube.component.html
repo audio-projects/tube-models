@@ -650,7 +650,8 @@
             [tube]="tube"
             [isCalculating]="isCalculatingTriodeParameters"
             [canCalculate]="tube.files && tube.files.length > 0"
-            (calculateRequested)="calculateTriodeModelParameters()">
+            (calculateRequested)="calculateTriodeModelParameters()"
+            (parametersChanged)="onModelParametersChanged($event)">
           </app-norman-koren-triode-model-parameters>
         </div>
       </div>
@@ -667,7 +668,8 @@
             [tube]="tube"
             [isCalculating]="isCalculatingPentodeParameters"
             [canCalculate]="tube.files && tube.files.length > 0"
-            (calculateRequested)="calculatePentodeModelParameters()">
+            (calculateRequested)="calculatePentodeModelParameters()"
+            (parametersChanged)="onModelParametersChanged($event)">
           </app-norman-koren-pentode-model-parameters>
         </div>
       </div>
@@ -684,7 +686,8 @@
             [tube]="tube"
             [isCalculating]="isCalculatingDerkParameters"
             [canCalculate]="tube.files && tube.files.length > 0"
-            (calculateRequested)="calculateDerkModelParameters()">
+            (calculateRequested)="calculateDerkModelParameters()"
+            (parametersChanged)="onModelParametersChanged($event)">
           </app-derk-pentode-model-parameters>
         </div>
       </div>
@@ -701,7 +704,8 @@
             [tube]="tube"
             [isCalculating]="isCalculatingDerkEParameters"
             [canCalculate]="tube.files && tube.files.length > 0"
-            (calculateRequested)="calculateDerkEModelParameters()">
+            (calculateRequested)="calculateDerkEModelParameters()"
+            (parametersChanged)="onModelParametersChanged($event)">
           </app-derke-pentode-model-parameters>
         </div>
       </div>

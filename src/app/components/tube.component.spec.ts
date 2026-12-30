@@ -1,9 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { TubeComponent } from './tube.component';
 import { ActivatedRoute, Router } from '@angular/router';
+import { DerkEPentodeModelParametersComponent } from './derke-pentode-model-parameters.component';
+import { DerkPentodeModelParametersComponent } from './derk-pentode-model-parameters.component';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { AuthService } from '../services/auth.service';
 import { AnalyticsService } from '../services/analytics.service';
+import { ModelService } from '../services/model.service';
 import { ToastService } from '../services/toast.service';
 import { TubeInformation } from './tube-information';
 import { File as TubeFile } from '../files';
@@ -16,6 +20,7 @@ describe('TubeComponent', () => {
     let firebaseTubeService: jasmine.SpyObj<FirebaseTubeService>;
     let authService: jasmine.SpyObj<AuthService>;
     let analyticsService: jasmine.SpyObj<AnalyticsService>;
+    let modelService: jasmine.SpyObj<ModelService>;
     let toastService: jasmine.SpyObj<ToastService>;
     let router: jasmine.SpyObj<Router>;
     let route: ActivatedRoute;
@@ -74,6 +79,16 @@ describe('TubeComponent', () => {
             'logPlotGeneration',
             'logParameterCalculation'
         ]);
+        const modelServiceSpy = jasmine.createSpyObj('ModelService', [
+            'getTriodeModel',
+            'getTriodeModelDefinition',
+            'getPentodeModel',
+            'getPentodeModelDefinition',
+            'getDerkModel',
+            'getDerkModelDefinition',
+            'getDerkEModel',
+            'getDerkEModelDefinition'
+        ]);
         const toastServiceSpy = jasmine.createSpyObj('ToastService', [
             'success',
             'error',
@@ -97,6 +112,7 @@ describe('TubeComponent', () => {
                 { provide: FirebaseTubeService, useValue: firebaseTubeServiceSpy },
                 { provide: AuthService, useValue: authServiceSpy },
                 { provide: AnalyticsService, useValue: analyticsServiceSpy },
+                { provide: ModelService, useValue: modelServiceSpy },
                 { provide: ToastService, useValue: toastServiceSpy },
                 { provide: Router, useValue: routerSpy },
                 { provide: ActivatedRoute, useValue: mockActivatedRoute }
@@ -106,6 +122,7 @@ describe('TubeComponent', () => {
         firebaseTubeService = TestBed.inject(FirebaseTubeService) as jasmine.SpyObj<FirebaseTubeService>;
         authService = TestBed.inject(AuthService) as jasmine.SpyObj<AuthService>;
         analyticsService = TestBed.inject(AnalyticsService) as jasmine.SpyObj<AnalyticsService>;
+        modelService = TestBed.inject(ModelService) as jasmine.SpyObj<ModelService>;
         toastService = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
         router = TestBed.inject(Router) as jasmine.SpyObj<Router>;
         route = TestBed.inject(ActivatedRoute);
@@ -116,6 +133,146 @@ describe('TubeComponent', () => {
     it('should create', () => {
         // assert
         expect(component).toBeTruthy();
+    });
+
+    describe('OnPush state updates', () => {
+        it('should update rendered model parameters when the triode worker succeeds', () => {
+            // arrange
+            const loadedTube: TubeInformation = { ...mockTube, files: [mockTubeFile] };
+            firebaseTubeService.getTubeById.and.returnValue(of(loadedTube));
+            modelService.getTriodeModel.and.returnValue({ name: 'ECC83_TRIODE', model: '.subckt ECC83_TRIODE P G K\n.ends' });
+            modelService.getTriodeModelDefinition.and.returnValue('.param KP=600 MU=100');
+            fixture.detectChanges();
+            const originalTube = component.tube;
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+
+            // act
+            component.calculateTriodeModelParameters();
+            worker.onmessage?.({ data: { type: 'succeeded', parameters: { mu: 100, ex: 1.4, kg1: 1060, kp: 600, kvb: 300, rmse: 0.5 } } } as MessageEvent);
+            fixture.detectChanges();
+
+            // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(originalTube?.triodeModelParameters).toBeUndefined();
+            expect(component.isCalculatingTriodeParameters).toBeFalse();
+            expect(worker.terminate).toHaveBeenCalled();
+            expect(fixture.nativeElement.textContent).toContain('SPICE model parameters calculated');
+            expect(fixture.nativeElement.textContent).toContain('.subckt ECC83_TRIODE');
+        });
+
+        it('should adopt updated tube when model parameters reset in a child component', () => {
+            // arrange
+            const originalTube: TubeInformation = {
+                ...mockTube,
+                files: [mockTubeFile],
+                triodeModelParameters: { mu: 100, ex: 1.4, kg1: 1060, kp: 600, kvb: 300, calculatedOn: '2023-10-01T12:00:00Z', rmse: 0.5 }
+            };
+            firebaseTubeService.getTubeById.and.returnValue(of(originalTube));
+            modelService.getTriodeModel.and.returnValue({ name: 'ECC83_TRIODE', model: '.subckt ECC83_TRIODE P G K\n.ends' });
+            modelService.getTriodeModelDefinition.and.returnValue('.param KP=600 MU=100');
+            fixture.detectChanges();
+            const resetButton = fixture.nativeElement.querySelector('.triode-model-parameters button[title="Reset SPICE Parameters"]') as HTMLButtonElement;
+
+            // act
+            resetButton.click();
+            fixture.detectChanges();
+
+            // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(component.tube?.triodeModelParameters).toBeUndefined();
+            expect(originalTube.triodeModelParameters).toBeDefined();
+            expect(fixture.nativeElement.querySelector('.triode-model-parameters').textContent).toContain('SPICE model parameters have not been calculated yet');
+        });
+
+        it('should update rendered pentode model parameters when the pentode worker succeeds', () => {
+            // arrange
+            const loadedTube: TubeInformation = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            firebaseTubeService.getTubeById.and.returnValue(of(loadedTube));
+            modelService.getPentodeModel.and.returnValue({ name: 'EL84_PENTODE', model: '.subckt EL84_PENTODE P G2 G1 K\n.ends' });
+            modelService.getPentodeModelDefinition.and.returnValue('.param KP=500 MU=70');
+            fixture.detectChanges();
+            const originalTube = component.tube;
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+
+            // act
+            component.calculatePentodeModelParameters();
+            worker.onmessage?.({ data: { type: 'succeeded', parameters: { mu: 70, ex: 1.5, kg1: 800, kg2: 400, kp: 500, kvb: 250, rmse: 0.6 } } } as MessageEvent);
+            fixture.detectChanges();
+
+            // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(component.tube?.pentodeModelParameters?.mu).toBe(70);
+            expect(originalTube?.pentodeModelParameters).toBeUndefined();
+            expect(worker.terminate).toHaveBeenCalled();
+            expect(fixture.nativeElement.textContent).toContain('SPICE model parameters calculated');
+            expect(fixture.nativeElement.textContent).toContain('.subckt EL84_PENTODE');
+        });
+
+        it('should adopt Derk secondary emission changes from the child card', () => {
+            // arrange
+            const loadedTube: TubeInformation = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            firebaseTubeService.getTubeById.and.returnValue(of(loadedTube));
+            fixture.detectChanges();
+            const derkCard = fixture.debugElement.query(By.directive(DerkPentodeModelParametersComponent));
+            const checkbox = derkCard.nativeElement.querySelector('#secondaryEmissionCheck') as HTMLInputElement;
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+
+            // act
+            checkbox.checked = true;
+            checkbox.dispatchEvent(new Event('change'));
+            fixture.detectChanges();
+            component.calculateDerkModelParameters();
+
+            // assert
+            expect(component.tube).not.toBe(loadedTube);
+            expect(component.tube?.derkModelParameters?.secondaryEmission).toBeTrue();
+            expect(worker.postMessage).toHaveBeenCalledWith(jasmine.objectContaining({ secondaryEmission: true }));
+        });
+
+        it('should adopt Derk E secondary emission changes from the child card', () => {
+            // arrange
+            const loadedTube: TubeInformation = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            firebaseTubeService.getTubeById.and.returnValue(of(loadedTube));
+            fixture.detectChanges();
+            const derkECard = fixture.debugElement.query(By.directive(DerkEPentodeModelParametersComponent));
+            const checkbox = derkECard.nativeElement.querySelector('#secondaryEmissionCheck') as HTMLInputElement;
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+
+            // act
+            checkbox.checked = true;
+            checkbox.dispatchEvent(new Event('change'));
+            fixture.detectChanges();
+            component.calculateDerkEModelParameters();
+
+            // assert
+            expect(component.tube).not.toBe(loadedTube);
+            expect(component.tube?.derkEModelParameters?.secondaryEmission).toBeTrue();
+            expect(worker.postMessage).toHaveBeenCalledWith(jasmine.objectContaining({ secondaryEmission: true }));
+        });
     });
 
     describe('ngOnInit', () => {

@@ -126,6 +126,53 @@ describe('TubePlotComponent', () => {
         });
     });
 
+    describe('OnPush model refresh', () => {
+        it('should clear stale selected model and RMSE when tube parameters are removed', () => {
+            // arrange
+            const updatedTube = { ...mockTube, triodeModelParameters: undefined };
+            component.tube = updatedTube;
+            component.selectedModel = 'norman-koren-triode';
+            component.modelRmse = 0.5;
+            const changes = {
+                tube: {
+                    currentValue: updatedTube,
+                    previousValue: mockTube,
+                    firstChange: false,
+                    isFirstChange: () => false
+                }
+            };
+
+            // act
+            component.ngOnChanges(changes);
+
+            // assert
+            expect(component.availableModels).toEqual([]);
+            expect(component.selectedModel).toBe('');
+            expect(component.modelRmse).toBeNull();
+        });
+
+        it('should hide the model dropdown when a new tube input removes parameters', () => {
+            // arrange
+            const createChartSpy = spyOn(component as never, 'createChart');
+            fixture.componentRef.setInput('file', mockFile);
+            fixture.componentRef.setInput('tube', mockTube);
+            fixture.detectChanges();
+            expect(compiled.query(By.css('#modelSelect'))).toBeTruthy();
+            component.selectedModel = 'norman-koren-triode';
+            createChartSpy.calls.reset();
+
+            // act
+            fixture.componentRef.setInput('tube', { ...mockTube, triodeModelParameters: undefined });
+            fixture.detectChanges();
+
+            // assert
+            expect(compiled.query(By.css('#modelSelect'))).toBeFalsy();
+            expect(component.selectedModel).toBe('');
+            expect(component.modelRmse).toBeNull();
+            expect(createChartSpy).toHaveBeenCalled();
+        });
+    });
+
     describe('ngAfterViewInit', () => {
         it('should set viewInitialized flag to true', () => {
             // act

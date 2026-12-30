@@ -493,6 +493,7 @@ Built-in verification of generated models:
 
 ### Computational Architecture
 - **Web Workers**: All optimization runs in dedicated threads to prevent UI blocking
+- **Change Detection**: Standalone components use Angular's default `OnPush` strategy; asynchronous updates use signals or `markForCheck()`, and the `prefer-on-push-component-change-detection` lint rule is enforced
 - **Mathematical Libraries**: mathjs in Web Worker chunks for vector operations and numerical functions
 - **Precision Arithmetic**: fraction.js for exact fractional calculations
 - **Memory Efficiency**: Optimized algorithms for large measurement datasets

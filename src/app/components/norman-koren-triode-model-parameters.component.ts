@@ -1,4 +1,3 @@
-
 import {
     Component,
     EventEmitter,
@@ -21,21 +20,26 @@ export class NormanKorenTriodeModelParametersComponent {
     @Input() isCalculating = false;
     @Input() canCalculate = true;
     @Output() calculateRequested = new EventEmitter<void>();
+    @Output() parametersChanged = new EventEmitter<TubeInformation>();
     private modelService = inject(ModelService);
 
     get spiceModel(): string {
         return `${this.modelService.getTriodeModel(this.tube).model}\n\n${this.modelService.getTriodeModelDefinition()}`;
     }
 
-    // Trigger calculation request to parent component
+    // trigger calculation request to parent component
     calculateSpiceModelParameters() {
         this.calculateRequested.emit();
     }
 
-    // Reset model parameters
+    // reset model parameters
     resetParameters() {
         if (this.tube) {
-            delete this.tube.triodeModelParameters;
+            // clone before deleting so parent and sibling views receive a new reference
+            const updatedTube = { ...this.tube };
+            delete updatedTube.triodeModelParameters;
+            this.tube = updatedTube;
+            this.parametersChanged.emit(updatedTube);
         }
     }
 }

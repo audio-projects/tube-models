@@ -198,7 +198,6 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
         it('should not display calculate button when calculating', () => {
             // assert
-            // The calculating state should show a different div
             expect(compiled.queryAll(By.css('button')).length).toBe(0);
         });
 
@@ -426,12 +425,15 @@ describe('DerkEPentodeModelParametersComponent', () => {
             expect(component.tube.derkEModelParameters).toBeUndefined();
         });
 
-        it('should trigger UI update after reset', () => {
+        it('should emit an immutable tube and update UI after reset', () => {
             // arrange
             component.tube = {
                 ...mockTube,
                 derkEModelParameters: { ...mockDerkEModelParameters }
             };
+            const originalTube = component.tube;
+            const emittedTubes: TubeInformation[] = [];
+            component.parametersChanged.subscribe(tube => emittedTubes.push(tube));
 
             modelService.getDerkEModel.and.returnValue({
                 name: 'EF80_DERKE',
@@ -440,20 +442,18 @@ describe('DerkEPentodeModelParametersComponent', () => {
             modelService.getDerkEModelDefinition.and.returnValue('.param KP=500 MU=70');
 
             fixture.detectChanges();
+            const resetButton = compiled.query(By.css('button.btn-outline-danger'));
 
             // act
-            component.resetParameters();
-
-            modelService.getDerkEModel.and.returnValue({
-                name: '',
-                model: ''
-            });
-            modelService.getDerkEModelDefinition.and.returnValue('');
-
+            resetButton.nativeElement.click();
             fixture.detectChanges();
 
             // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(originalTube.derkEModelParameters).toBeDefined();
+            expect(emittedTubes).toEqual([component.tube]);
             expect(component.tube.derkEModelParameters).toBeUndefined();
+            expect(fixture.nativeElement.textContent).toContain('SPICE model parameters have not been calculated yet');
         });
     });
 
@@ -698,6 +698,30 @@ describe('DerkEPentodeModelParametersComponent', () => {
 
             // assert
             expect(component.tube?.derkEModelParameters).toBeDefined();
+        });
+
+        it('should emit an immutable tube when secondary emission changes', () => {
+            // arrange
+            component.tube = {
+                ...mockTube,
+                derkEModelParameters: { ...mockDerkEModelParameters }
+            };
+            const originalTube = component.tube;
+            const emittedTubes: TubeInformation[] = [];
+            component.parametersChanged.subscribe(tube => emittedTubes.push(tube));
+            const event = {
+                target: { checked: false } as HTMLInputElement
+            } as unknown as Event;
+
+            // act
+            component.onSecondaryEmissionChange(event);
+
+            // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(originalTube.derkEModelParameters?.secondaryEmission).toBe(true);
+            expect(component.tube?.derkEModelParameters?.secondaryEmission).toBe(false);
+            expect(component.tube?.derkEModelParameters?.calculatedOn).toBeUndefined();
+            expect(emittedTubes).toEqual([component.tube]);
         });
     });
 

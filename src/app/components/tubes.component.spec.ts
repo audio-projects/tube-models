@@ -124,6 +124,25 @@ describe('TubesComponent', () => {
             // assert
             expect(fixture.nativeElement.textContent).toContain('ECC83');
         });
+
+        it('should update rendered tubes when the search filter changes', () => {
+            // arrange
+            firebaseTubeService.getTubes.and.returnValue(of(mockTubes));
+            authService.isAuthenticated.and.returnValue(false);
+            fixture.detectChanges();
+            const searchInput = fixture.nativeElement.querySelector('#searchInput') as HTMLInputElement;
+
+            // act
+            searchInput.value = 'ECC';
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            fixture.detectChanges();
+
+            // assert
+            const content = fixture.nativeElement.textContent as string;
+            expect(content).toContain('ECC83');
+            expect(content).toContain('ECC82');
+            expect(content).not.toContain('EL84');
+        });
     });
 
     describe('ngOnInit', () => {

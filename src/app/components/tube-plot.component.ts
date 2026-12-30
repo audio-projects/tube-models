@@ -114,7 +114,6 @@ export class TubePlotComponent implements OnChanges, AfterViewInit, OnDestroy {
             };
         }
 
-        // Build scales configuration
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const scales: any = {
             x: {
@@ -1129,6 +1128,11 @@ export class TubePlotComponent implements OnChanges, AfterViewInit, OnDestroy {
             // derke model
             if (this.tube.derkEModelParameters?.calculatedOn)
                 this.availableModels.push({key: 'derke-pentode', name: 'Derk E Pentode Model'});
+        }
+        // clear a selection that is no longer available
+        if (this.selectedModel && !this.availableModels.some(model => model.key === this.selectedModel)) {
+            this.selectedModel = '';
+            this.modelRmse = null;
         }
     }
 

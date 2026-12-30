@@ -127,6 +127,51 @@ describe('UTracerComponent', () => {
         });
     });
 
+    describe('OnPush progress updates', () => {
+        it('should render heating progress when the reader reports heater status', () => {
+            // arrange
+            fixture.detectChanges();
+            const reader = readerService as unknown as {
+                _state: string;
+                emitHeaterStatus: (voltage: number, percentage: number) => void;
+            };
+
+            // act
+            reader._state = 'heating';
+            reader.emitHeaterStatus(0.63, 6.6667);
+            fixture.detectChanges();
+
+            // assert
+            expect(fixture.nativeElement.querySelector('.heating-progress')).toBeTruthy();
+            expect(fixture.nativeElement.textContent).toContain('7% (0.6V)');
+            // cleanup
+            reader._state = 'idle';
+        });
+
+        it('should render ADC data after the reader emits a reading', async () => {
+            // arrange
+            fixture.detectChanges();
+            const adcData: AdcData = {
+                ...baseAdcData,
+                positivePowerSupplyVoltage: 20,
+                plateVoltage: 123.4,
+                plateCurrent: 5.67
+            };
+            spyOn(uTracerService, 'ping').and.resolveTo(adcData);
+
+            // act
+            await readerService.read();
+            fixture.detectChanges();
+
+            // assert
+            expect(component.adcData).toEqual(adcData);
+            const debugTable = fixture.nativeElement.querySelector('app-utracer-debug table');
+            expect(debugTable).toBeTruthy();
+            expect(debugTable.textContent).toContain('123.400');
+            expect(debugTable.textContent).toContain('5.670');
+        });
+    });
+
     describe('sweep generation', () => {
 
         it('measures inclusive linear sweep endpoints and uses selected averaging', async () => {
