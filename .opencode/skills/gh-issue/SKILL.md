@@ -191,10 +191,9 @@ npm test -- --watch=false --browsers=ChromeHeadlessCI
 ```
 
 When `firestore.rules` or Firebase access code changed, also run the emulator
-suite (Java 21+, port 8080 free):
+suite (Java 21+, port 8080 free; tooling is installed by `npm ci --legacy-peer-deps`):
 
 ```sh
-npm install --no-save --package-lock=false @firebase/rules-unit-testing@^4.0.1
 npm run test:rules
 ```
 
