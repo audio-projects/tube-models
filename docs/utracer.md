@@ -58,7 +58,7 @@ Before calibrating any other voltages, ensure the uTracer accurately measures th
 
 ### 2. Negative Voltage Measurement Calibration
 
-This calibration ensures the uTracer accurately measures the boost converter output (typically -40V to -50V).
+This calibration ensures the uTracer accurately measures the boost converter output (typically -40V to -50V). The **Negative Voltage Gain** slider (0.9 to 1.1) scales the computed negative-rail reading. The default is 1.0000 and the value persists under the `utracer.calibration.negativeVoltageGain` setting (`tube_models_utracer.calibration.negativeVoltageGain` in browser local storage).
 
 #### Procedure
 
@@ -76,7 +76,7 @@ This calibration ensures the uTracer accurately measures the boost converter out
 4. **Compare and adjust**
    - Note the DMM reading (e.g., -42.3V)
    - Note the uTracer reading (e.g., -40.8V)
-   - Adjust the **Negative Voltage** calibration slider until the values match
+   - Adjust the **Negative Voltage Gain** calibration slider until the values match
    - Click **Read** again to verify the measurement now matches the DMM
    - Fine-tune if needed
 
