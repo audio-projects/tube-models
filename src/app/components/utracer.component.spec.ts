@@ -371,7 +371,7 @@ describe('UTracerComponent', () => {
                 ...baseAdcData,
                 positivePowerSupplyVoltage: psu,
                 plateVoltage,
-                screenVoltage,
+                screenVoltage: screenVoltage - 3,
                 plateCurrent: 12.34,
                 screenCurrent: 5.67,
                 plateCurrentRaw: 99,
@@ -384,14 +384,15 @@ describe('UTracerComponent', () => {
             // assert
             expect(emitted).not.toBeNull();
             expect(emitted!.measurementType).toBe('IPIS_VA_VG_VS_VH');
-            expect(emitted!.es).toBeCloseTo(100, 2);
+            expect(emitted!.measurementTypeLabel).toContain('Vs≈97.0V');
+            expect(emitted!.es).toBeCloseTo(97, 2);
             expect(emitted!.eh).toBeCloseTo(6.3, 2);
             const point = emitted!.series[0].points[0];
             expect(point.ip).toBe(12.34);
             expect(point.is).toBe(5.67);
             const circuitService = TestBed.inject(CircuitService);
             const circuit = circuitService.generatePentodePlateCharacteristicsCircuit(pentodeTube, emitted!, { name: 'PENTODE', model: '.subckt PENTODE P G K S\n.ends' }, '.model TEST');
-            expect(circuit).toContain('V3 3 0 100');
+            expect(circuit).toContain('V3 3 0 97');
         });
 
         it('falls back to configured constants for a single-series pentode sweep', async () => {
