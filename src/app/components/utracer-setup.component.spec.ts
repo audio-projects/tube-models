@@ -12,6 +12,7 @@ describe('UTracerSetupComponent', () => {
     let fixture: ComponentFixture<UTracerSetupComponent>;
     let uTracerService: UTracerService;
     let readerService: UTracerReaderService;
+    let settingsService: jasmine.SpyObj<SettingsService>;
     let toastService: jasmine.SpyObj<ToastService>;
 
     beforeEach(() => {
@@ -50,7 +51,7 @@ describe('UTracerSetupComponent', () => {
         };
         spyOn(globalThis, 'setTimeout').and.returnValue(0 as unknown as ReturnType<typeof setTimeout>);
         toastService = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info', 'warning']);
-        const settingsService = jasmine.createSpyObj<SettingsService>('SettingsService', ['get', 'set']);
+        settingsService = jasmine.createSpyObj<SettingsService>('SettingsService', ['get', 'set']);
         settingsService.get.and.returnValue(null);
         settingsService.set.and.stub();
         TestBed.configureTestingModule({
@@ -77,22 +78,69 @@ describe('UTracerSetupComponent', () => {
             expect(component.uTracerReaderService).toBe(readerService);
         });
 
-        it('restores initial calibration values on reset', () => {
+        it('restores all calibration values and persists them on reset', () => {
             // arrange
             fixture.detectChanges();
-            component.plateVoltageGain = 0.9;
-            component.screenVoltageGain = 0.9;
-            component.plateCurrentGain = 0.9;
-            component.screenCurrentGain = 0.9;
+            component.powerSupplyVoltageGain = 0.91;
+            component.plateVoltageGain = 0.92;
+            component.plateSaturationVoltage = 0.12;
+            component.screenVoltageGain = 0.93;
+            component.screenSaturationVoltage = 0.23;
+            component.plateCurrentGain = 0.94;
+            component.screenCurrentGain = 0.95;
+            component.gridSaturationVoltage = 0.02;
+            component.grid4VoltVoltageGain = 0.96;
+            component.grid40VoltVoltageGain = 0.97;
+            component.onPowerSupplyVoltageGainChange();
+            component.onPlateVoltageGainChange();
+            component.onPlateSaturationVoltageChange();
+            component.onScreenVoltageGainChange();
+            component.onScreenSaturationVoltageChange();
+            component.onPlateCurrentGainChange();
+            component.onScreenCurrentGainChange();
+            component.onGridSaturationVoltageChange();
+            component.onGrid4VoltVoltageGainChange();
+            component.onGrid40VoltVoltageGainChange();
+            settingsService.set.calls.reset();
             // act
             component.onReset();
             // assert
+            expect(component.powerSupplyVoltageGain).toBe(1.0);
             expect(component.plateVoltageGain).toBe(1.0);
+            expect(component.plateSaturationVoltage).toBe(-0.2);
             expect(component.screenVoltageGain).toBe(1.0);
+            expect(component.screenSaturationVoltage).toBe(-0.2);
             expect(component.plateCurrentGain).toBe(1.0);
             expect(component.screenCurrentGain).toBe(1.0);
+            expect(component.gridSaturationVoltage).toBe(-0.08);
+            expect(component.grid4VoltVoltageGain).toBe(1.0);
+            expect(component.grid40VoltVoltageGain).toBe(1.0);
+            expect(uTracerService.powerSupplyVoltageGain).toBe(1.0);
             expect(uTracerService.plateVoltageGain).toBe(1.0);
+            expect(uTracerService.plateSaturationVoltage).toBe(-0.2);
+            expect(uTracerService.screenVoltageGain).toBe(1.0);
+            expect(uTracerService.screenSaturationVoltage).toBe(-0.2);
+            expect(uTracerService.plateCurrentGain).toBe(1.0);
             expect(uTracerService.screenCurrentGain).toBe(1.0);
+            expect(uTracerService.gridSaturationVoltage).toBe(-0.08);
+            expect(uTracerService.grid4VoltVoltageGain).toBe(1.0);
+            expect(uTracerService.grid40VoltVoltageGain).toBe(1.0);
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.calibration.screenSaturationVoltage', -0.2);
+        });
+
+        it('restores screen saturation to the value loaded when initialized', () => {
+            // arrange
+            uTracerService.screenSaturationVoltage = -0.15;
+            fixture.detectChanges();
+            component.screenSaturationVoltage = 0.23;
+            component.onScreenSaturationVoltageChange();
+            settingsService.set.calls.reset();
+            // act
+            component.onReset();
+            // assert
+            expect(component.screenSaturationVoltage).toBe(-0.15);
+            expect(uTracerService.screenSaturationVoltage).toBe(-0.15);
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.calibration.screenSaturationVoltage', -0.15);
         });
     });
 

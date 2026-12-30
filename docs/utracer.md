@@ -251,4 +251,6 @@ After completing all calibrations, verify accuracy across the full operating ran
 
 - **Safety**: The negative voltage boost converter can produce voltages below -40V, and plate voltages can exceed 300V. Exercise caution when measuring. Ensure load resistors have adequate power ratings.
 
+- **Reset behavior**: Reset restores all calibration fields to the values loaded when the setup dialog opened and saves the restored values through the uTracer service.
+
 - **Persistent storage**: All calibration values are automatically saved to browser local storage and persist across sessions.
