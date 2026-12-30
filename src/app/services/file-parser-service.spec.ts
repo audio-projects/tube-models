@@ -1,3 +1,4 @@
+import { File } from '../files';
 import { fileAnalysis, fileParserService } from './file-parser-service';
 
 const fileData1 = `Point    Curve     Ia (mA)        Is (mA)       Vg (V)          Va (V)         Vs (V)         Vf (V)
@@ -506,5 +507,188 @@ describe('services / fileParserService / fileAnalysis', () => {
 
     it('it should analyze EL500_triode.utd file', (done) => {
         analyzeFile('/test-assets/EL500_triode.utd', 'IPIS_VAVS_VG_VH', 'Ia(Va=Vs, Vg) + Is(Va=Vs, Vg) with Vh≈6.3V', done);
+    });
+
+    it('should include zero values in statistics when a column ends with zeros', () => {
+        // arrange
+        const file: File = {
+            name: 'zeros.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -2, ep: 100, es: 100, eh: 6.3 },
+                        { index: 2, ip: 2, is: 0, eg: -2, ep: 200, es: 0, eh: 6.3 },
+                    ],
+                },
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -3, ep: 100, es: 100, eh: 6.3 },
+                        { index: 2, ip: 2, is: 0, eg: -3, ep: 200, es: 0, eh: 6.3 },
+                    ],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.series[0].ep).toBeUndefined();
+        expect(result.series[0].es).toBeUndefined();
+        expect(result.series[0].eg).toBe(-2);
+        expect(result.series[0].eh).toBeCloseTo(6.3, 10);
+        expect(result.series[0].ip).toBeUndefined();
+        expect(result.series[0].is).toBe(0);
+        expect(result.series[1].es).toBeUndefined();
+        expect(result.series[1].eg).toBe(-3);
+        expect(result.measurementType).toBe('UNKNOWN');
+        expect(result.measurementTypeLabel).toBe('Unknown');
+    });
+
+    it('should skip undefined values consistently with field counts', () => {
+        // arrange
+        const file: File = {
+            name: 'missing-values.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [
+                        { index: 1, ip: 0, eg: -2, ep: 100, eh: 6.3 },
+                        { index: 2, ip: 1, is: 5, eg: -2, ep: 100, es: 200, eh: 6.3 },
+                    ],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.series[0].ep).toBe(100);
+        expect(result.series[0].eg).toBe(-2);
+        expect(result.series[0].eh).toBeCloseTo(6.3, 10);
+        expect(result.series[0].es).toBe(200);
+        expect(result.series[0].is).toBe(5);
+        expect(result.series[0].ip).toBeUndefined();
+        expect(result.measurementType).toBe('UNKNOWN');
+    });
+
+    it('should skip non-finite values when computing field statistics', () => {
+        // arrange
+        const file: File = {
+            name: 'non-finite.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [
+                        { index: 1, ip: 0, is: Infinity, eg: -2, ep: 100, es: NaN, eh: 6.3 },
+                        { index: 2, ip: 1, is: 5, eg: -2, ep: 100, es: 200, eh: 6.3 },
+                    ],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.series[0].ep).toBe(100);
+        expect(result.series[0].eg).toBe(-2);
+        expect(result.series[0].eh).toBeCloseTo(6.3, 10);
+        expect(result.series[0].es).toBe(200);
+        expect(result.series[0].is).toBe(5);
+        expect(result.measurementType).toBe('UNKNOWN');
+    });
+
+    it('should classify single-point series without NaN when another series varies ep', () => {
+        // arrange
+        const file: File = {
+            name: 'single-point.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -2, ep: 100, es: 200, eh: 6.3 },
+                    ],
+                },
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -3, ep: 120, es: 200, eh: 6.3 },
+                        { index: 2, ip: 2, is: 0, eg: -3, ep: 140, es: 200, eh: 6.3 },
+                    ],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.series[0].ep).toBe(100);
+        expect(result.series[0].es).toBe(200);
+        expect(result.series[0].eg).toBe(-2);
+        expect(result.series[0].eh).toBeCloseTo(6.3, 10);
+        expect(result.series[0].ip).toBe(1);
+        expect(result.series[0].is).toBe(0);
+        expect(result.measurementType).toBe('IP_VA_VG_VH');
+        expect(result.measurementTypeLabel).toBe('Ia(Va, Vg) with Vh≈6.3V');
+        expect(result.eh).toBeCloseTo(6.3, 10);
+    });
+
+    it('should classify an empty series as unknown with finite zero statistics', () => {
+        // arrange
+        const file: File = {
+            name: 'empty.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.series[0].ep).toBe(0);
+        expect(result.series[0].es).toBe(0);
+        expect(result.series[0].eg).toBe(0);
+        expect(result.series[0].eh).toBe(0);
+        expect(result.series[0].ip).toBe(0);
+        expect(result.series[0].is).toBe(0);
+        expect(result.measurementType).toBe('UNKNOWN');
+        expect(result.measurementTypeLabel).toBe('Unknown');
+    });
+
+    it('should use absolute tolerance when comparing negative ep and es means', () => {
+        // arrange
+        const file: File = {
+            name: 'negative-means.utd',
+            measurementType: 'UNKNOWN',
+            measurementTypeLabel: 'Unknown',
+            egOffset: 0,
+            series: [
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -1, ep: -100, es: -100, eh: 6.3 },
+                        { index: 2, ip: 2, is: 0, eg: -2, ep: -100, es: -100, eh: 6.3 },
+                    ],
+                },
+                {
+                    points: [
+                        { index: 1, ip: 1, is: 0, eg: -1, ep: -200, es: -200, eh: 6.3 },
+                        { index: 2, ip: 2, is: 0, eg: -2, ep: -200, es: -200, eh: 6.3 },
+                    ],
+                },
+            ],
+        };
+        // act
+        const result = fileAnalysis(file);
+        // assert
+        expect(result.measurementType).toBe('IPIS_VG_VAVS_VH');
+        expect(result.measurementTypeLabel).toBe('Ia(Vg, Va=Vs) + Is(Vg, Va=Vs) with Vh≈6.3V');
+        expect(result.eh).toBeCloseTo(6.3, 10);
     });
 });
