@@ -121,6 +121,60 @@ describe('FirebaseTubeService', () => {
             };
             expect(() => service.saveTube(tubeData)).toThrowError('Tube name is required');
         });
+
+        it('should throw error when datasheet url uses an unsafe scheme', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData: Omit<TubeInformation, 'id'> = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: [],
+                datasheetUrl: 'javascript:alert(1)'
+            };
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should throw error when datasheet url is a data url', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData: Omit<TubeInformation, 'id'> = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: [],
+                datasheetUrl: 'data:text/html,<script>alert(1)</script>'
+            };
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should throw error when datasheet url is relative', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData: Omit<TubeInformation, 'id'> = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: [],
+                datasheetUrl: '/datasheets/ecc83.pdf'
+            };
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+        });
     });
 
     describe('updateTube', () => {
@@ -138,6 +192,26 @@ describe('FirebaseTubeService', () => {
         it('should throw error when user is not the owner', () => {
             Object.defineProperty(authSpy, 'currentUser', { value: { ...mockUser, uid: 'other-user' }, writable: true });
             expect(() => service.updateTube(mockTube)).toThrowError('Only the tube owner can update this tube');
+        });
+
+        it('should throw error when datasheet url uses an unsafe scheme', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tube = { ...mockTube, datasheetUrl: 'javascript:alert(1)' };
+            // act
+            const update = () => service.updateTube(tube);
+            // assert
+            expect(update).toThrowError('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should throw error when datasheet url is relative', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tube = { ...mockTube, datasheetUrl: 'datasheets/ecc83.pdf' };
+            // act
+            const update = () => service.updateTube(tube);
+            // assert
+            expect(update).toThrowError('Datasheet URL must use http:// or https://.');
         });
     });
 

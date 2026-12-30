@@ -12,6 +12,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AnalyticsService } from '../services/analytics.service';
 import { AuthService } from '../services/auth.service';
+import { DATASHEET_URL_ERROR_MESSAGE, getSafeDatasheetUrl } from '../services/datasheet-url';
 import { CommonModule } from '@angular/common';
 import { DerkEPentodeModelParametersComponent } from './derke-pentode-model-parameters.component';
 import { DerkPentodeModelParametersComponent } from './derk-pentode-model-parameters.component';
@@ -182,6 +183,20 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.toastService.error('You can only update tubes that you created.');
             return;
         }
+
+        // read the optional datasheet url
+        const rawDatasheetUrl = this.tube.datasheetUrl?.trim();
+        // validate the datasheet url scheme
+        const safeDatasheetUrl = getSafeDatasheetUrl(rawDatasheetUrl);
+        // reject unsafe or malformed datasheet urls
+        if (rawDatasheetUrl && !safeDatasheetUrl) {
+            // notify user
+            this.toastService.error(DATASHEET_URL_ERROR_MESSAGE);
+            return;
+        }
+        // store the trimmed url and treat blank values as empty
+        if (this.tube.datasheetUrl !== undefined)
+            this.tube.datasheetUrl = safeDatasheetUrl ?? '';
 
         console.log('Saving tube:', this.tube);
 
@@ -1021,10 +1036,22 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isElectricalSpecsExpanded = !this.isElectricalSpecsExpanded;
     }
 
-    // Open datasheet URL in new tab
+    // open datasheet url in new tab
     openDatasheetUrl() {
-        if (this.tube?.datasheetUrl) {
-            window.open(this.tube.datasheetUrl, '_blank');
+        // read the optional datasheet url
+        const datasheetUrl = this.tube?.datasheetUrl?.trim();
+        // do nothing when no url is configured
+        if (!datasheetUrl)
+            return;
+        // validate the datasheet url scheme
+        const safeDatasheetUrl = getSafeDatasheetUrl(datasheetUrl);
+        // reject unsafe or malformed datasheet urls
+        if (!safeDatasheetUrl) {
+            // notify user
+            this.toastService.error(DATASHEET_URL_ERROR_MESSAGE);
+            return;
         }
+        // open in a new tab without opener or referrer access
+        window.open(safeDatasheetUrl, '_blank', 'noopener,noreferrer');
     }
 }
