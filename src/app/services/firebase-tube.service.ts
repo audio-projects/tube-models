@@ -11,6 +11,7 @@ import {
 import { Auth } from '@angular/fire/auth';
 import { from, Observable } from 'rxjs';
 import { Injectable, Injector, runInInjectionContext, inject } from '@angular/core';
+import { DATASHEET_URL_ERROR_MESSAGE, getSafeDatasheetUrl } from './datasheet-url';
 import { TubeInformation } from '../components/tube-information';
 
 @Injectable({
@@ -85,6 +86,9 @@ export class FirebaseTubeService {
         // validate required fields
         if (!tube.name || tube.name.trim() === '')
             throw new Error('Tube name is required');
+        // validate optional datasheet url scheme
+        if (tube.datasheetUrl?.trim() && !getSafeDatasheetUrl(tube.datasheetUrl))
+            throw new Error(DATASHEET_URL_ERROR_MESSAGE);
         // prepare tube data with owner and timestamp
         const tubeData = {
             ...tube,
@@ -121,6 +125,9 @@ export class FirebaseTubeService {
         // validate required fields
         if (!tube.name || tube.name.trim() === '')
             throw new Error('Tube name is required');
+        // validate optional datasheet url scheme
+        if (tube.datasheetUrl?.trim() && !getSafeDatasheetUrl(tube.datasheetUrl))
+            throw new Error(DATASHEET_URL_ERROR_MESSAGE);
         // check ownership
         if (!this.isOwner(tube))
             throw new Error('Only the tube owner can update this tube');

@@ -441,6 +441,85 @@ describe('TubeComponent', () => {
             expect(firebaseTubeService.saveTube).not.toHaveBeenCalled();
         });
 
+        it('should accept a valid https datasheet url when saving', () => {
+            // arrange
+            const datasheetUrl = 'https://example.com/datasheet.pdf';
+            component.tube = { ...mockTube, datasheetUrl };
+            const updatedTube = { ...mockTube, datasheetUrl };
+            firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
+            spyOn(console, 'log');
+            // act
+            component.saveTube();
+            // assert
+            expect(firebaseTubeService.updateTube).toHaveBeenCalledWith({ ...mockTube, datasheetUrl });
+            expect(toastService.error).not.toHaveBeenCalled();
+        });
+
+        it('should reject a javascript datasheet url when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'javascript:alert(1)' };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should reject a data datasheet url when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'data:text/html,<script>alert(1)</script>' };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should reject a relative datasheet url when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: '/datasheets/ecc83.pdf' };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should treat blank datasheet urls as empty when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: '   ' };
+            const updatedTube = { ...mockTube, datasheetUrl: '' };
+            firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
+            spyOn(console, 'log');
+            // act
+            component.saveTube();
+            // assert
+            expect(firebaseTubeService.updateTube).toHaveBeenCalledWith({ ...mockTube, datasheetUrl: '' });
+        });
+
+        it('should trim a valid datasheet url when saving', () => {
+            // arrange
+            const trimmedDatasheetUrl = 'https://example.com/datasheet.pdf';
+            component.tube = { ...mockTube, datasheetUrl: `  ${trimmedDatasheetUrl}  ` };
+            const updatedTube = { ...mockTube, datasheetUrl: trimmedDatasheetUrl };
+            firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
+            spyOn(console, 'log');
+            // act
+            component.saveTube();
+            // assert
+            expect(firebaseTubeService.updateTube).toHaveBeenCalledWith({ ...mockTube, datasheetUrl: trimmedDatasheetUrl });
+        });
+
+        it('should reject a malformed datasheet url when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'http://' };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
         it('should handle error when saving new tube fails', () => {
             // arrange
             component.isNewTube = true;
@@ -1115,28 +1194,90 @@ describe('TubeComponent', () => {
             expect(component.isElectricalSpecsExpanded).toBe(false);
         });
 
-        it('should open datasheet URL in new tab', () => {
+        it('should open valid https datasheet url with noopener and noreferrer', () => {
             // arrange
             component.tube = { ...mockTube, datasheetUrl: 'https://example.com/datasheet' };
             spyOn(window, 'open');
-
             // act
             component.openDatasheetUrl();
-
             // assert
-            expect(window.open).toHaveBeenCalledWith('https://example.com/datasheet', '_blank');
+            expect(window.open).toHaveBeenCalledWith('https://example.com/datasheet', '_blank', 'noopener,noreferrer');
+            expect(toastService.error).not.toHaveBeenCalled();
+        });
+
+        it('should open valid http datasheet url with noopener and noreferrer', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'http://example.com/datasheet' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).toHaveBeenCalledWith('http://example.com/datasheet', '_blank', 'noopener,noreferrer');
+        });
+
+        it('should reject a javascript datasheet url when opening', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'javascript:alert(1)' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should reject a data datasheet url when opening', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'data:text/html,<script>alert(1)</script>' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should reject a relative datasheet url when opening', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: '/datasheets/ecc83.pdf' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should reject a malformed datasheet url when opening', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'http://' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+        });
+
+        it('should trim a valid datasheet url before opening', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: '  https://example.com/datasheet  ' };
+            spyOn(window, 'open');
+            // act
+            component.openDatasheetUrl();
+            // assert
+            expect(window.open).toHaveBeenCalledWith('https://example.com/datasheet', '_blank', 'noopener,noreferrer');
         });
 
         it('should not open when datasheetUrl is undefined', () => {
             // arrange
             component.tube = { ...mockTube, datasheetUrl: undefined };
             spyOn(window, 'open');
-
             // act
             component.openDatasheetUrl();
-
             // assert
             expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).not.toHaveBeenCalled();
         });
     });
 });

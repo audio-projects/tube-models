@@ -16,6 +16,21 @@ The rules also validate that a tube has a non-empty name, a string owner, and on
 types (`Triode`, `Pentode`, `Tetrode`). The Angular checks in `FirebaseTubeService` and
 `TubeComponent` are only user-experience guards; they are not a security boundary.
 
+## Datasheet URLs
+
+The optional `datasheetUrl` field on a tube is user-controlled data, so the client validates it before
+saving and before opening it from the tube editor. Only absolute `http:` and `https:` URLs are accepted;
+blank values are treated as absent, and other schemes (such as `javascript:` and `data:`), relative
+URLs, and malformed values are rejected with an error toast. A stored unsafe URL is never followed, and
+saving a tube that still contains one is rejected with an error toast until the URL is corrected or
+cleared. External datasheet links are opened with
+`window.open(..., '_blank', 'noopener,noreferrer')` so the new page cannot access `window.opener` and
+no referrer is sent.
+
+The Firestore rules do not validate the `datasheetUrl` scheme, so this is a client-side safety guard
+rather than a database constraint. The browser-side check still prevents navigation when an unsafe
+value is already stored.
+
 ## Deploying
 
 After signing in with the Firebase CLI for the `audio-projects-9ccc3` project:
