@@ -619,6 +619,33 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 0]);
         });
 
+        it('returns [0, 0] for positive grid voltage (grid bias off)', () => {
+            // arrange
+            const gridVoltage = 0.5;
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 0]);
+        });
+
+        it('applies the default saturation offset just below 0V', () => {
+            // arrange
+            const gridVoltage = -0.001;
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 1]);
+        });
+
+        it('maps the default -0.08V saturation threshold to a nonzero offset code', () => {
+            // arrange
+            const gridVoltage = -0.08;
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 3]);
+        });
+
         it('computes bytes for grid voltage in the first range (0 to -4V): -0.5V', () => {
             // arrange
             const gridVoltage = -0.5;
@@ -664,6 +691,15 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 81]);
         });
 
+        it('computes bytes just past the -4V range boundary', () => {
+            // arrange
+            const gridVoltage = -4.01;
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 82]);
+        });
+
         it('computes bytes for grid voltage in the second range (-4 to -40V): -10V', () => {
             // arrange
             const gridVoltage = -10;
@@ -701,6 +737,28 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 50]);
         });
 
+        it('applies custom gains at the default saturation threshold', () => {
+            // arrange
+            const gridVoltage = -0.08;
+            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.2);
+            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.1);
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 4]);
+        });
+
+        it('applies custom gains at the -4V range boundary', () => {
+            // arrange
+            const gridVoltage = -4;
+            spyOnProperty(service, 'grid4VoltVoltageGain', 'get').and.returnValue(1.2);
+            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.1);
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 108]);
+        });
+
         it('respects custom grid40VoltVoltageGain for the second range', () => {
             // arrange
             const gridVoltage = -10;
@@ -711,6 +769,16 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 225]);
         });
 
+        it('applies custom grid40VoltVoltageGain at the -40V limit', () => {
+            // arrange
+            const gridVoltage = -40;
+            spyOnProperty(service, 'grid40VoltVoltageGain', 'get').and.returnValue(1.1);
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([3, 132]);
+        });
+
         it('respects the grid saturation voltage offset', () => {
             // arrange
             const gridVoltage = -0.5;
@@ -719,6 +787,26 @@ describe('UTracerService', () => {
             const result = service.calculateGridBytes(gridVoltage);
             // assert
             expect(result).toEqual([0, 8]);
+        });
+
+        it('returns [0, 0] below a positive saturation offset', () => {
+            // arrange
+            const gridVoltage = -0.08;
+            spyOnProperty(service, 'gridSaturationVoltage', 'get').and.returnValue(0.1);
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 0]);
+        });
+
+        it('applies a custom negative saturation offset near 0V', () => {
+            // arrange
+            const gridVoltage = -0.08;
+            spyOnProperty(service, 'gridSaturationVoltage', 'get').and.returnValue(-0.2);
+            // act
+            const result = service.calculateGridBytes(gridVoltage);
+            // assert
+            expect(result).toEqual([0, 5]);
         });
 
         it('clamps the first range to the max 10-bit value', () => {

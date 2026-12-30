@@ -167,9 +167,9 @@ They have compiled so far, but should be cleaned up.
 
 - `readNegativeVoltage()` does not apply a calibration gain. `docs/utracer.md` describes a negative
   voltage calibration slider that does not exist in the setup UI.
-- `calculateGridBytes` now uses only the grid voltage, but the tests and documentation still refer
-  to the old negative-supply parameter. Confirm the intended calibration model before updating the
-  tests.
+- `calculateGridBytes` uses only the grid voltage and follows the uTracer GUI 3p12p3
+  three-point grid calibration (`Vgrid (40V)`, `Vgrid (4V)`, `Vgrid (sat)`); the signed
+  saturation offset and range boundaries are documented in [utracer.md](utracer.md).
 - `UTracerService` serial logging is gated behind the `utracer.debug` setting (resolved by #69).
 - The measurement flow automatically turns the heater off after a successful sweep and returns to idle (resolved by #67).
 - `pagehide` and `beforeunload` heater-off shutdown paths are wired in the measurement and setup components (resolved by #67).
