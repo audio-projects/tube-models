@@ -66,7 +66,7 @@ in Firebase Console can simulate unauthenticated and authenticated requests with
 
 ## Running the emulator tests
 
-Prerequisites: Node.js 22+, Java 21+ (required by the Firestore emulator), and port 8080 free.
+Prerequisites: Node.js 22+, Java 25+ (required by the Firestore emulator), and port 8080 free.
 The tests live in `test/firestore-rules.test.mjs` and use `@firebase/rules-unit-testing` and `firebase-tools`, which are declared as devDependencies and pinned in `package-lock.json`.
 
 ```bash
@@ -77,7 +77,7 @@ npm ci --legacy-peer-deps
 npm run test:rules
 ```
 
-The script runs the locally installed Firebase CLI against a demo project, so no Firebase login or separate package install is required; the Firestore emulator JAR is downloaded automatically on first use. The `firestore-rules` job in `.github/workflows/default.yml` runs the same command in CI with Java 21. The checks confirm that:
+The script runs the locally installed Firebase CLI against a demo project, so no Firebase login or separate package install is required; the Firestore emulator JAR is downloaded automatically on first use. The `firestore-rules` job in `.github/workflows/default.yml` runs the same command in CI with Java 25. The checks confirm that:
 
 - anonymous users can read but cannot create, update, or delete;
 - users cannot create a tube under another user's identity or with invalid fields;

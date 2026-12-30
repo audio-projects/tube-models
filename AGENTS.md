@@ -92,7 +92,7 @@ This project is developed inside the devcontainer defined in `.devcontainer/devc
   - Coverage: `npm test -- --watch=false --browsers=ChromeHeadlessCI --code-coverage` (HTML report under `coverage/tube-models/`)
 - Dependencies: npm, pinned by `package-lock.json`; `.npmrc` sets `legacy-peer-deps=true`
 - Firestore rules tests (`test/firestore-rules.test.mjs`) run against the Firestore emulator:
-  - Prerequisites: Java 21+ and port 8080 free
+  - Prerequisites: Java 25+ and port 8080 free
   - `@firebase/rules-unit-testing` and `firebase-tools` are devDependencies installed by `npm ci --legacy-peer-deps`
   - Run: `npm run test:rules`
   - Run these whenever `firestore.rules` or Firebase access code changes
