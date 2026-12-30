@@ -194,6 +194,7 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
         this.plateVoltageGain = this.initialPlateVoltageGain;
         this.plateSaturationVoltage = this.initialPlateSaturationVoltage;
         this.screenVoltageGain = this.initialScreenVoltageGain;
+        this.screenSaturationVoltage = this.initialScreenSaturationVoltage;
         this.plateCurrentGain = this.initialPlateCurrentGain;
         this.screenCurrentGain = this.initialScreenCurrentGain;
         this.gridSaturationVoltage = this.initialGridSaturationVoltage;
