@@ -70,6 +70,18 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         this.authService.user$
             .pipe(takeUntilDestroyed())
             .subscribe(() => this.cdr.markForCheck());
+        // keep serial connection state in sync with the service
+        this.uTracerService.connectionState$
+            .pipe(takeUntilDestroyed())
+            .subscribe(connected => {
+                // close the uTracer dialog when an active connection is lost
+                if (this.isSerialConnected && !connected)
+                    this.showUTracerModal = false;
+                // update connection state
+                this.isSerialConnected = connected;
+                // refresh view after async state change
+                this.cdr.markForCheck();
+            });
     }
 
     ngOnInit() {

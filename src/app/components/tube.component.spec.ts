@@ -9,6 +9,8 @@ import { AuthService } from '../services/auth.service';
 import { AnalyticsService } from '../services/analytics.service';
 import { ModelService } from '../services/model.service';
 import { ToastService } from '../services/toast.service';
+import { UTracerService } from '../services/utracer.service';
+import { SerialPort } from '../services/serial.types';
 import { TubeInformation } from './tube-information';
 import { File as TubeFile } from '../files';
 import { of, throwError } from 'rxjs';
@@ -272,6 +274,70 @@ describe('TubeComponent', () => {
             expect(component.tube).not.toBe(loadedTube);
             expect(component.tube?.derkEModelParameters?.secondaryEmission).toBeTrue();
             expect(worker.postMessage).toHaveBeenCalledWith(jasmine.objectContaining({ secondaryEmission: true }));
+        });
+    });
+
+    describe('serial connection state', () => {
+        it('tracks serial connection state and closes the uTracer dialog on disconnect', async () => {
+            // arrange
+            const uTracerService = TestBed.inject(UTracerService);
+            const port: SerialPort = {
+                readable: {} as ReadableStream<Uint8Array>,
+                writable: {} as WritableStream<Uint8Array>,
+                open: jasmine.createSpy('open').and.resolveTo(),
+                close: jasmine.createSpy('close').and.resolveTo()
+            };
+            const serial = new EventTarget() as EventTarget & { requestPort: jasmine.Spy };
+            serial.requestPort = jasmine.createSpy('requestPort').and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            // act
+            await uTracerService.connect();
+            component.showUTracerModal = true;
+            // assert
+            expect(component.isSerialConnected).toBeTrue();
+            // act
+            const event = new Event('disconnect') as Event & { port?: SerialPort };
+            Object.defineProperty(event, 'port', { value: port });
+            serial.dispatchEvent(event);
+            // assert
+            expect(component.isSerialConnected).toBeFalse();
+            expect(component.showUTracerModal).toBeFalse();
+            delete (navigator as unknown as Record<string, unknown>)['serial'];
+        });
+
+        it('reconnects and reopens the uTracer dialog after disconnect', async () => {
+            // arrange
+            const uTracerService = TestBed.inject(UTracerService);
+            const firstPort: SerialPort = {
+                readable: {} as ReadableStream<Uint8Array>,
+                writable: {} as WritableStream<Uint8Array>,
+                open: jasmine.createSpy('open').and.resolveTo(),
+                close: jasmine.createSpy('close').and.resolveTo()
+            };
+            const secondPort: SerialPort = {
+                readable: {} as ReadableStream<Uint8Array>,
+                writable: {} as WritableStream<Uint8Array>,
+                open: jasmine.createSpy('open').and.resolveTo(),
+                close: jasmine.createSpy('close').and.resolveTo()
+            };
+            const serial = new EventTarget() as EventTarget & { requestPort: jasmine.Spy };
+            serial.requestPort = jasmine.createSpy('requestPort').and.resolveTo(firstPort);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            component.tube = mockTube;
+            await uTracerService.connect();
+            const event = new Event('disconnect') as Event & { port?: SerialPort };
+            Object.defineProperty(event, 'port', { value: firstPort });
+            serial.dispatchEvent(event);
+            serial.requestPort.and.resolveTo(secondPort);
+            // act
+            await component.importFromSerial();
+            // assert
+            expect(serial.requestPort).toHaveBeenCalledTimes(2);
+            expect(component.isSerialConnected).toBeTrue();
+            expect(component.showUTracerModal).toBeTrue();
+            expect(component.serialImportProgress).toBe('');
+            expect(toastService.success).toHaveBeenCalledWith('Connected to uTracer');
+            delete (navigator as unknown as Record<string, unknown>)['serial'];
         });
     });
 
