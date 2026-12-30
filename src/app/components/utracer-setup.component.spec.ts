@@ -80,19 +80,31 @@ describe('UTracerSetupComponent', () => {
         it('restores initial calibration values on reset', () => {
             // arrange
             fixture.detectChanges();
-            component.plateVoltageGain = 0.9;
-            component.screenVoltageGain = 0.9;
-            component.plateCurrentGain = 0.9;
-            component.screenCurrentGain = 0.9;
+            const calibrationFields = [
+                'powerSupplyVoltageGain',
+                'plateVoltageGain',
+                'plateSaturationVoltage',
+                'screenVoltageGain',
+                'screenSaturationVoltage',
+                'plateCurrentGain',
+                'screenCurrentGain',
+                'gridSaturationVoltage',
+                'grid4VoltVoltageGain',
+                'grid40VoltVoltageGain'
+            ] as const;
+            const initial = Object.fromEntries(
+                calibrationFields.map((field) => [field, component[field]])
+            );
+            for (const field of calibrationFields) {
+                component[field] = initial[field] + 0.25;
+            }
             // act
             component.onReset();
             // assert
-            expect(component.plateVoltageGain).toBe(1.0);
-            expect(component.screenVoltageGain).toBe(1.0);
-            expect(component.plateCurrentGain).toBe(1.0);
-            expect(component.screenCurrentGain).toBe(1.0);
-            expect(uTracerService.plateVoltageGain).toBe(1.0);
-            expect(uTracerService.screenCurrentGain).toBe(1.0);
+            for (const field of calibrationFields) {
+                expect(component[field]).toBe(initial[field]);
+                expect(uTracerService[field]).toBe(initial[field]);
+            }
         });
     });
 
