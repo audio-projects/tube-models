@@ -493,7 +493,7 @@ Built-in verification of generated models:
 
 ### Computational Architecture
 - **Web Workers**: All optimization runs in dedicated threads to prevent UI blocking
-- **Mathematical Libraries**: mathjs for vector operations and numerical functions
+- **Mathematical Libraries**: mathjs in Web Worker chunks for vector operations and numerical functions
 - **Precision Arithmetic**: fraction.js for exact fractional calculations
 - **Memory Efficiency**: Optimized algorithms for large measurement datasets
 
