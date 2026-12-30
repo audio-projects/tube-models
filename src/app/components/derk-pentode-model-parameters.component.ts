@@ -1,4 +1,3 @@
-
 import {
     Component,
     EventEmitter,
@@ -21,46 +20,61 @@ export class DerkPentodeModelParametersComponent {
     @Input() isCalculating = false;
     @Input() canCalculate = true;
     @Output() calculateRequested = new EventEmitter<void>();
+    @Output() parametersChanged = new EventEmitter<TubeInformation>();
     private modelService = inject(ModelService);
 
     get spiceModel(): string {
         return `${this.modelService.getDerkModel(this.tube).model}\n\n${this.modelService.getDerkModelDefinition(this.tube?.derkModelParameters?.secondaryEmission || false)}`;
     }
 
-    // Get/set secondary emission checkbox value
+    // get secondary emission checkbox value
     get secondaryEmission(): boolean {
         return this.tube?.derkModelParameters?.secondaryEmission || false;
     }
 
     set secondaryEmission(value: boolean) {
         if (this.tube) {
-            if (!this.tube.derkModelParameters) {
-                this.tube.derkModelParameters = {};
-            }
-            this.tube.derkModelParameters.secondaryEmission = value;
+            this.tube = {
+                ...this.tube,
+                derkModelParameters: {
+                    ...this.tube.derkModelParameters,
+                    secondaryEmission: value
+                }
+            };
         }
     }
 
-    // Handle checkbox change event
+    // handle checkbox change event
     onSecondaryEmissionChange(event: Event): void {
         const checkbox = event.target as HTMLInputElement;
-        this.secondaryEmission = checkbox.checked;
-
-        // Invalidate the current model parameters since the calculation input has changed
-        if (this.tube?.derkModelParameters) {
-            this.tube.derkModelParameters.calculatedOn = undefined;
+        if (this.tube) {
+            // clone and invalidate calculated parameters because the input changed
+            const updatedTube = {
+                ...this.tube,
+                derkModelParameters: {
+                    ...this.tube.derkModelParameters,
+                    secondaryEmission: checkbox.checked,
+                    calculatedOn: undefined
+                }
+            };
+            this.tube = updatedTube;
+            this.parametersChanged.emit(updatedTube);
         }
     }
 
-    // Trigger calculation request to parent component
+    // trigger calculation request to parent component
     calculateSpiceModelParameters() {
         this.calculateRequested.emit();
     }
 
-    // Reset model parameters
+    // reset model parameters
     resetParameters() {
         if (this.tube) {
-            delete this.tube.derkModelParameters;
+            // clone before deleting so parent and sibling views receive a new reference
+            const updatedTube = { ...this.tube };
+            delete updatedTube.derkModelParameters;
+            this.tube = updatedTube;
+            this.parametersChanged.emit(updatedTube);
         }
     }
 }

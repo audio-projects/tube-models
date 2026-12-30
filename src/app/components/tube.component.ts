@@ -187,7 +187,6 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         try {
             if (this.isNewTube) {
-                // Create new tube - remove id field for new tubes
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { id, ...tubeData } = this.tube; // Remove ID for new tubes
                 this.firebaseTubeService.saveTube(tubeData).subscribe({
@@ -600,6 +599,12 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         this.selectedFileForPlot = null;
     }
 
+    onModelParametersChanged(tube: TubeInformation) {
+        // adopt immutable model parameter updates so child views refresh
+        this.tube = tube;
+        this.cdr.markForCheck();
+    }
+
     calculateTriodeModelParameters() {
         // check files are available
         if (!this.tube || !this.tube.files || this.tube.files.length === 0)
@@ -629,14 +634,17 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     // Extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
-                        this.tube!.triodeModelParameters = {
-                            mu: params.mu || 0,
-                            ex: params.ex || 0,
-                            kg1: params.kg1 || 0,
-                            kp: params.kp || 0,
-                            kvb: params.kvb || 0,
-                            calculatedOn: new Date().toISOString(),
-                            rmse: params.rmse || Number.MAX_VALUE,
+                        this.tube = {
+                            ...this.tube!,
+                            triodeModelParameters: {
+                                mu: params.mu || 0,
+                                ex: params.ex || 0,
+                                kg1: params.kg1 || 0,
+                                kp: params.kp || 0,
+                                kvb: params.kvb || 0,
+                                calculatedOn: new Date().toISOString(),
+                                rmse: params.rmse || Number.MAX_VALUE,
+                            }
                         };
                         // update flag
                         this.isCalculatingTriodeParameters = false;
@@ -721,15 +729,18 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     // Extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
-                        this.tube!.pentodeModelParameters = {
-                            mu: params.mu || 0,
-                            ex: params.ex || 0,
-                            kg1: params.kg1 || 0,
-                            kg2: params.kg2 || 0,
-                            kp: params.kp || 0,
-                            kvb: params.kvb || 0,
-                            calculatedOn: new Date().toISOString(),
-                            rmse: params.rmse || Number.MAX_VALUE,
+                        this.tube = {
+                            ...this.tube!,
+                            pentodeModelParameters: {
+                                mu: params.mu || 0,
+                                ex: params.ex || 0,
+                                kg1: params.kg1 || 0,
+                                kg2: params.kg2 || 0,
+                                kp: params.kp || 0,
+                                kvb: params.kvb || 0,
+                                calculatedOn: new Date().toISOString(),
+                                rmse: params.rmse || Number.MAX_VALUE,
+                            }
                         };
                         // update flag
                         this.isCalculatingPentodeParameters = false;
@@ -817,24 +828,27 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     const params = result.parameters;
                     if (params) {
                         // update model
-                        this.tube!.derkModelParameters = {
-                            mu: params.mu || 0,
-                            ex: params.ex || 0,
-                            kg1: params.kg1 || 0,
-                            kg2: params.kg2 || 0,
-                            kp: params.kp || 0,
-                            kvb: params.kvb || 0,
-                            a: params.a || 0,
-                            alphaS: params.alphaS || 0,
-                            beta: params.beta || 0,
-                            secondaryEmission: params.secondaryEmission || false,
-                            s: params.s || 0,
-                            alphaP: params.alphaP || 0,
-                            lambda: params.lambda || 0,
-                            v: params.v || 0,
-                            w: params.w || 0,
-                            calculatedOn: new Date().toISOString(),
-                            rmse: params.rmse || Number.MAX_VALUE,
+                        this.tube = {
+                            ...this.tube!,
+                            derkModelParameters: {
+                                mu: params.mu || 0,
+                                ex: params.ex || 0,
+                                kg1: params.kg1 || 0,
+                                kg2: params.kg2 || 0,
+                                kp: params.kp || 0,
+                                kvb: params.kvb || 0,
+                                a: params.a || 0,
+                                alphaS: params.alphaS || 0,
+                                beta: params.beta || 0,
+                                secondaryEmission: params.secondaryEmission || false,
+                                s: params.s || 0,
+                                alphaP: params.alphaP || 0,
+                                lambda: params.lambda || 0,
+                                v: params.v || 0,
+                                w: params.w || 0,
+                                calculatedOn: new Date().toISOString(),
+                                rmse: params.rmse || Number.MAX_VALUE,
+                            }
                         };
                         // notify user
                         this.toastService.success('Derk model parameters calculated successfully!', 'Calculation Complete');
@@ -919,24 +933,27 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                     const params = result.parameters;
                     if (params) {
                         // update model
-                        this.tube!.derkEModelParameters = {
-                            mu: params.mu || 0,
-                            ex: params.ex || 0,
-                            kg1: params.kg1 || 0,
-                            kg2: params.kg2 || 0,
-                            kp: params.kp || 0,
-                            kvb: params.kvb || 0,
-                            a: params.a || 0,
-                            alphaS: params.alphaS || 0,
-                            beta: params.beta || 0,
-                            secondaryEmission: params.secondaryEmission || false,
-                            s: params.s || 0,
-                            alphaP: params.alphaP || 0,
-                            lambda: params.lambda || 0,
-                            v: params.v || 0,
-                            w: params.w || 0,
-                            calculatedOn: new Date().toISOString(),
-                            rmse: params.rmse || Number.MAX_VALUE,
+                        this.tube = {
+                            ...this.tube!,
+                            derkEModelParameters: {
+                                mu: params.mu || 0,
+                                ex: params.ex || 0,
+                                kg1: params.kg1 || 0,
+                                kg2: params.kg2 || 0,
+                                kp: params.kp || 0,
+                                kvb: params.kvb || 0,
+                                a: params.a || 0,
+                                alphaS: params.alphaS || 0,
+                                beta: params.beta || 0,
+                                secondaryEmission: params.secondaryEmission || false,
+                                s: params.s || 0,
+                                alphaP: params.alphaP || 0,
+                                lambda: params.lambda || 0,
+                                v: params.v || 0,
+                                w: params.w || 0,
+                                calculatedOn: new Date().toISOString(),
+                                rmse: params.rmse || Number.MAX_VALUE,
+                            }
                         };
                         // notify user
                         this.toastService.success('Derk model parameters calculated successfully!', 'Calculation Complete');

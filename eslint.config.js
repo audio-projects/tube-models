@@ -34,6 +34,7 @@ module.exports = tseslint.config(
           style: "kebab-case",
         },
       ],
+      "@angular-eslint/prefer-on-push-component-change-detection": ["error"],
       "@stylistic/brace-style": ["error", "stroustrup", { "allowSingleLine": true }],
       "@stylistic/indent": ["error", 4],
       "@stylistic/semi": ["error", "always"],

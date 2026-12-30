@@ -1,4 +1,3 @@
-
 import {
     Component,
     EventEmitter,
@@ -21,21 +20,26 @@ export class NormanKorenPentodeModelParametersComponent {
     @Input() isCalculating = false;
     @Input() canCalculate = true;
     @Output() calculateRequested = new EventEmitter<void>();
+    @Output() parametersChanged = new EventEmitter<TubeInformation>();
     private modelService = inject(ModelService);
 
     get spiceModel(): string {
         return `${this.modelService.getPentodeModel(this.tube).model}\n\n${this.modelService.getPentodeModelDefinition()}`;
     }
 
-    // Trigger calculation request to parent component
+    // trigger calculation request to parent component
     calculateSpiceModelParameters() {
         this.calculateRequested.emit();
     }
 
-    // Reset model parameters
+    // reset model parameters
     resetParameters() {
         if (this.tube) {
-            delete this.tube.pentodeModelParameters;
+            // clone before deleting so parent and sibling views receive a new reference
+            const updatedTube = { ...this.tube };
+            delete updatedTube.pentodeModelParameters;
+            this.tube = updatedTube;
+            this.parametersChanged.emit(updatedTube);
         }
     }
 }

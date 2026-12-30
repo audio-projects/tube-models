@@ -161,7 +161,6 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
 
         it('should not display calculate button when calculating', () => {
             // assert
-            // The calculating state should show a different div
             expect(compiled.queryAll(By.css('button')).length).toBe(0);
         });
     });
@@ -354,12 +353,15 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
             expect(component.tube.pentodeModelParameters).toBeUndefined();
         });
 
-        it('should trigger UI update after reset', () => {
+        it('should emit an immutable tube and update UI after reset', () => {
             // arrange
             component.tube = {
                 ...mockTube,
                 pentodeModelParameters: { ...mockPentodeModelParameters }
             };
+            const originalTube = component.tube;
+            const emittedTubes: TubeInformation[] = [];
+            component.parametersChanged.subscribe(tube => emittedTubes.push(tube));
 
             modelService.getPentodeModel.and.returnValue({
                 name: 'EF80_PENTODE',
@@ -368,20 +370,18 @@ describe('NormanKorenPentodeModelParametersComponent', () => {
             modelService.getPentodeModelDefinition.and.returnValue('.param KP=500 MU=70');
 
             fixture.detectChanges();
+            const resetButton = compiled.query(By.css('button.btn-outline-danger'));
 
             // act
-            component.resetParameters();
-
-            modelService.getPentodeModel.and.returnValue({
-                name: '',
-                model: ''
-            });
-            modelService.getPentodeModelDefinition.and.returnValue('');
-
+            resetButton.nativeElement.click();
             fixture.detectChanges();
 
             // assert
+            expect(component.tube).not.toBe(originalTube);
+            expect(originalTube.pentodeModelParameters).toBeDefined();
+            expect(emittedTubes).toEqual([component.tube]);
             expect(component.tube.pentodeModelParameters).toBeUndefined();
+            expect(fixture.nativeElement.textContent).toContain('SPICE model parameters have not been calculated yet');
         });
     });
 

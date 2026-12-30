@@ -9,7 +9,7 @@
     <div class="navbar-nav ms-auto">
       @if (authService.user$ | async; as user) {
       <div class="nav-item dropdown user-menu">
-        <a class="nav-link dropdown-toggle d-flex align-items-center" href="#" id="user-menu-toggle" role="button" aria-haspopup="true" [attr.aria-expanded]="isUserMenuOpen" (click)="toggleUserMenu($event)">
+        <a class="nav-link dropdown-toggle d-flex align-items-center" href="#" id="user-menu-toggle" role="button" aria-haspopup="true" [attr.aria-expanded]="isUserMenuOpen()" (click)="toggleUserMenu($event)">
           @if (user.photoURL) {
           <img [src]="user.photoURL" 
                [alt]="user.displayName || 'User'" 
@@ -21,7 +21,7 @@
           }
           <span>{{ user.displayName || user.email }}</span>
         </a>
-        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="user-menu-toggle" [class.show]="isUserMenuOpen">
+        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="user-menu-toggle" [class.show]="isUserMenuOpen()">
           <li><h6 class="dropdown-header">{{ user.email }}</h6></li>
           <li><hr class="dropdown-divider"></li>
           <li><button type="button" class="dropdown-item" (click)="signOut()">

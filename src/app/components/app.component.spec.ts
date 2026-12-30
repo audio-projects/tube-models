@@ -2,17 +2,29 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { AppComponent } from './app.component';
 import { AuthService } from '../services/auth.service';
 import { provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { User } from '@angular/fire/auth';
 
 describe('AppComponent', () => {
     let component: AppComponent;
     let fixture: ComponentFixture<AppComponent>;
     let authService: jasmine.SpyObj<AuthService>;
+    let authSubject: BehaviorSubject<User | null>;
+
+    const mockUser: User = {
+        uid: 'user123',
+        email: 'test@example.com',
+        displayName: 'Test User'
+    } as User;
 
     beforeEach(async () => {
+        authSubject = new BehaviorSubject<User | null>(null);
         const authServiceSpy = jasmine.createSpyObj('AuthService', [
             'signInWithGoogle',
             'signOut'
-        ]);
+        ], {
+            user$: authSubject.asObservable()
+        });
 
         await TestBed.configureTestingModule({
             imports: [AppComponent],
@@ -188,14 +200,14 @@ describe('AppComponent', () => {
             component.toggleUserMenu(event);
 
             // assert
-            expect(component.isUserMenuOpen).toBe(true);
+            expect(component.isUserMenuOpen()).toBe(true);
             expect(event.preventDefault).toHaveBeenCalled();
             expect(event.stopPropagation).toHaveBeenCalled();
         });
 
         it('should close user menu when clicking outside', () => {
             // arrange
-            component.isUserMenuOpen = true;
+            component.isUserMenuOpen.set(true);
             const target = document.createElement('div');
             const event = { target } as unknown as Event;
 
@@ -203,12 +215,12 @@ describe('AppComponent', () => {
             component.onDocumentClick(event);
 
             // assert
-            expect(component.isUserMenuOpen).toBe(false);
+            expect(component.isUserMenuOpen()).toBe(false);
         });
 
         it('should keep user menu open when clicking inside', () => {
             // arrange
-            component.isUserMenuOpen = true;
+            component.isUserMenuOpen.set(true);
             const target = document.createElement('div');
             target.className = 'user-menu';
             const event = { target } as unknown as Event;
@@ -217,30 +229,94 @@ describe('AppComponent', () => {
             component.onDocumentClick(event);
 
             // assert
-            expect(component.isUserMenuOpen).toBe(true);
+            expect(component.isUserMenuOpen()).toBe(true);
         });
 
         it('should close user menu on escape', () => {
             // arrange
-            component.isUserMenuOpen = true;
+            component.isUserMenuOpen.set(true);
 
             // act
             component.onEscapeKey();
 
             // assert
-            expect(component.isUserMenuOpen).toBe(false);
+            expect(component.isUserMenuOpen()).toBe(false);
         });
 
         it('should close user menu when signing out', async () => {
             // arrange
-            component.isUserMenuOpen = true;
+            component.isUserMenuOpen.set(true);
             authService.signOut.and.returnValue(Promise.resolve());
 
             // act
             await component.signOut();
 
             // assert
-            expect(component.isUserMenuOpen).toBe(false);
+            expect(component.isUserMenuOpen()).toBe(false);
+        });
+
+        it('should render user menu when auth emits a user after initial render', () => {
+            // arrange
+            expect(fixture.nativeElement.querySelector('#user-menu-toggle')).toBeNull();
+
+            // act
+            authSubject.next(mockUser);
+            fixture.detectChanges();
+
+            // assert
+            const toggle = fixture.nativeElement.querySelector('#user-menu-toggle');
+            expect(toggle).toBeTruthy();
+            expect(fixture.nativeElement.textContent).toContain('Test User');
+        });
+
+        it('should show dropdown menu in DOM when toggled', () => {
+            // arrange
+            authSubject.next(mockUser);
+            fixture.detectChanges();
+            const toggle = fixture.nativeElement.querySelector('#user-menu-toggle') as HTMLElement;
+
+            // act
+            toggle.click();
+            fixture.detectChanges();
+
+            // assert
+            const menu = fixture.nativeElement.querySelector('.dropdown-menu') as HTMLElement;
+            expect(menu.classList).toContain('show');
+            expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        });
+
+        it('should close dropdown menu in DOM on outside click', () => {
+            // arrange
+            authSubject.next(mockUser);
+            fixture.detectChanges();
+            const toggle = fixture.nativeElement.querySelector('#user-menu-toggle') as HTMLElement;
+            toggle.click();
+            fixture.detectChanges();
+
+            // act
+            document.body.click();
+            fixture.detectChanges();
+
+            // assert
+            const menu = fixture.nativeElement.querySelector('.dropdown-menu') as HTMLElement;
+            expect(menu.classList).not.toContain('show');
+        });
+
+        it('should close dropdown menu in DOM on escape key', () => {
+            // arrange
+            authSubject.next(mockUser);
+            fixture.detectChanges();
+            const toggle = fixture.nativeElement.querySelector('#user-menu-toggle') as HTMLElement;
+            toggle.click();
+            fixture.detectChanges();
+
+            // act
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+
+            // assert
+            const menu = fixture.nativeElement.querySelector('.dropdown-menu') as HTMLElement;
+            expect(menu.classList).not.toContain('show');
         });
     });
 

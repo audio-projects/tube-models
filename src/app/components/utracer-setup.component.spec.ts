@@ -128,6 +128,47 @@ describe('UTracerSetupComponent', () => {
         });
     });
 
+    describe('OnPush progress updates', () => {
+        it('should render heater status progress while heating', () => {
+            // arrange
+            fixture.detectChanges();
+            const reader = readerService as unknown as {
+                _state: string;
+                emitHeaterStatus: (voltage: number, percentage: number) => void;
+            };
+
+            // act
+            reader._state = 'heating';
+            reader.emitHeaterStatus(0.63, 6.6667);
+            fixture.detectChanges();
+
+            // assert
+            expect(fixture.nativeElement.textContent).toContain('heating');
+            expect(fixture.nativeElement.textContent).toContain('0.63V (6.7%)');
+            // cleanup
+            reader._state = 'idle';
+        });
+
+        it('should render ADC data after the reader emits a reading', async () => {
+            // arrange
+            fixture.detectChanges();
+            const adcData: AdcData = {
+                ...baseAdcData,
+                positivePowerSupplyVoltage: 20,
+                plateVoltage: 100.5
+            };
+            spyOn(uTracerService, 'ping').and.resolveTo(adcData);
+
+            // act
+            await readerService.read();
+            fixture.detectChanges();
+
+            // assert
+            expect(fixture.nativeElement.textContent).toContain('100.500');
+            expect(fixture.nativeElement.textContent).toContain('20.000');
+        });
+    });
+
     describe('shutdown paths', () => {
 
         it('stops reader and emits closed on close', async () => {
