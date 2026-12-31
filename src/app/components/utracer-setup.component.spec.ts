@@ -211,6 +211,159 @@ describe('UTracerSetupComponent', () => {
             expect(measureSpy).toHaveBeenCalledWith(20, 0x40, 100, 0, -2, 0);
             expect(component.adcData).toEqual(adcData);
         });
+
+        it('heats then reads live ADC data when only the heater voltage is set', async () => {
+            // arrange
+            const adcData: AdcData = { ...baseAdcData, positivePowerSupplyVoltage: 20 };
+            component.testHeaterVoltage = 6.3;
+            (globalThis.setTimeout as jasmine.Spy).and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            const pingSpy = spyOn(uTracerService, 'ping').and.resolveTo(adcData);
+            spyOn(uTracerService, 'setHeaterVoltage').and.resolveTo();
+            spyOn(uTracerService, 'start').and.resolveTo();
+            // act
+            await component.onRead();
+            // assert
+            expect(uTracerService.start).toHaveBeenCalledWith(0, 0x40, 0x08, 0x08);
+            expect(pingSpy).toHaveBeenCalledTimes(2);
+            expect(component.adcData).toEqual(adcData);
+            expect(readerService.state).toBe('ready');
+        });
+
+        it('aborts an in-flight start and reports cancellation', async () => {
+            // arrange
+            component.testGridVoltage = -2;
+            component.testHeaterVoltage = 6.3;
+            const startSpy = spyOn(readerService, 'start').and.callFake((signal: AbortSignal) => new Promise<void>(resolve => signal.addEventListener('abort', () => resolve())));
+            toastService.info.calls.reset();
+            // act
+            const readPromise = component.onRead();
+            component.onAbort();
+            await readPromise;
+            // assert
+            const signal = startSpy.calls.mostRecent().args[0];
+            expect(signal.aborted).toBeTrue();
+            expect(toastService.info).toHaveBeenCalledWith('Measurement cancelled by user');
+            expect(component.adcData).toBeNull();
+        });
+    });
+
+    describe('initialization and calibration controls', () => {
+
+        it('schedules reader initialization with an abort signal', async () => {
+            // arrange
+            (globalThis.setTimeout as jasmine.Spy).and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            const initializeSpy = spyOn(readerService, 'initialize').and.resolveTo();
+            // act
+            fixture.detectChanges();
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            // assert
+            expect(globalThis.setTimeout).toHaveBeenCalledWith(jasmine.any(Function), 100);
+            expect(initializeSpy).toHaveBeenCalledTimes(1);
+            expect(initializeSpy.calls.mostRecent().args[0] instanceof AbortSignal).toBeTrue();
+        });
+
+        it('updates hardware version and resets test voltages on version change', () => {
+            // arrange
+            fixture.detectChanges();
+            component.uTracerVersion = '3+';
+            component.testPlateVoltage = 200;
+            component.testScreenVoltage = 100;
+            component.testGridVoltage = -2;
+            component.testHeaterVoltage = 6.3;
+            component.heatingProgress = 50;
+            // act
+            component.onVersionChange();
+            // assert
+            expect(uTracerService.hardwareVersion).toBe('3+');
+            expect(uTracerService.maximumHighVoltage).toBe(400);
+            expect(component.testPlateVoltage).toBe(0);
+            expect(component.testScreenVoltage).toBe(0);
+            expect(component.testGridVoltage).toBe(0);
+            expect(component.testHeaterVoltage).toBe(0);
+            expect(component.heatingProgress).toBe(0);
+        });
+
+        it('clamps grid voltage to the negative supply range', () => {
+            // arrange
+            component.adcData = { ...baseAdcData, negativePowerSupplyVoltage: -40.5 };
+            // act
+            component.testGridVoltage = 5;
+            component.validateGridVoltage();
+            const positiveVoltage = component.testGridVoltage;
+            component.testGridVoltage = -45;
+            component.validateGridVoltage();
+            const clampedNegativeVoltage = component.testGridVoltage;
+            component.adcData = null;
+            component.testGridVoltage = -10;
+            component.validateGridVoltage();
+            // assert
+            expect(positiveVoltage).toBe(0);
+            expect(clampedNegativeVoltage).toBe(-40);
+            expect(component.testGridVoltage).toBe(0);
+        });
+
+        it('clamps plate and screen voltages to the maximum high voltage', () => {
+            // arrange
+            const maximum = uTracerService.maximumHighVoltage;
+            // act
+            component.testPlateVoltage = -5;
+            component.validatePlateVoltage();
+            const negativePlate = component.testPlateVoltage;
+            component.testPlateVoltage = maximum + 50;
+            component.validatePlateVoltage();
+            component.testScreenVoltage = -5;
+            component.validateScreenVoltage();
+            const negativeScreen = component.testScreenVoltage;
+            component.testScreenVoltage = maximum + 50;
+            component.validateScreenVoltage();
+            // assert
+            expect(negativePlate).toBe(0);
+            expect(component.testPlateVoltage).toBe(Math.floor(maximum));
+            expect(negativeScreen).toBe(0);
+            expect(component.testScreenVoltage).toBe(Math.floor(maximum));
+        });
+
+        it('clamps heater voltage to the power supply voltage', () => {
+            // arrange
+            component.adcData = { ...baseAdcData, positivePowerSupplyVoltage: 20.5 };
+            // act
+            component.testHeaterVoltage = -1;
+            component.validateHeaterVoltage();
+            const negativeHeater = component.testHeaterVoltage;
+            component.testHeaterVoltage = 30;
+            component.validateHeaterVoltage();
+            const clampedHeater = component.testHeaterVoltage;
+            component.adcData = null;
+            component.testHeaterVoltage = 6.3;
+            component.validateHeaterVoltage();
+            // assert
+            expect(negativeHeater).toBe(0);
+            expect(clampedHeater).toBe(20.5);
+            expect(component.testHeaterVoltage).toBe(0);
+        });
+
+        it('shows reader errors through the toast service', () => {
+            // arrange
+            fixture.detectChanges();
+            spyOn(console, 'error');
+            const reader = readerService as unknown as { emitError: (error: Error) => void };
+            // act
+            reader.emitError(new Error('reader failure'));
+            reader.emitError(new Error(''));
+            // assert
+            expect(console.error).toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('reader failure');
+            expect(toastService.error).toHaveBeenCalledWith('An unknown error occurred in the uTracer Reader Service');
+        });
     });
 
     describe('OnPush progress updates', () => {
@@ -221,12 +374,10 @@ describe('UTracerSetupComponent', () => {
                 _state: string;
                 emitHeaterStatus: (voltage: number, percentage: number) => void;
             };
-
             // act
             reader._state = 'heating';
             reader.emitHeaterStatus(0.63, 6.6667);
             fixture.detectChanges();
-
             // assert
             expect(fixture.nativeElement.textContent).toContain('heating');
             expect(fixture.nativeElement.textContent).toContain('0.63V (6.7%)');
@@ -243,11 +394,9 @@ describe('UTracerSetupComponent', () => {
                 plateVoltage: 100.5
             };
             spyOn(uTracerService, 'ping').and.resolveTo(adcData);
-
             // act
             await readerService.read();
             fixture.detectChanges();
-
             // assert
             expect(fixture.nativeElement.textContent).toContain('100.500');
             expect(fixture.nativeElement.textContent).toContain('20.000');

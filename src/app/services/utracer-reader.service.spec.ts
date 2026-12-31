@@ -545,4 +545,386 @@ describe('UTracerReaderService', () => {
             await startPromise;
         });
     });
+
+    describe('state transitions', () => {
+
+        it('exposes initializing and reading states while initialization is pending', async () => {
+            // arrange
+            let resolveStart!: () => void;
+            const startPromise = new Promise<void>(resolve => resolveStart = resolve);
+            uTracerService.start.and.returnValue(startPromise);
+            let resolvePing!: (value: AdcData) => void;
+            uTracerService.ping.and.returnValue(new Promise<AdcData>(resolve => resolvePing = resolve));
+            // act
+            const initPromise = service.initialize(new AbortController().signal);
+            const stateWhileStarting = service.state;
+            resolveStart();
+            for (let i = 0; i < 4; i++)
+                await Promise.resolve();
+            const stateWhilePinging = service.state;
+            resolvePing({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            await initPromise;
+            // assert
+            expect(stateWhileStarting).toBe('initializing');
+            expect(stateWhilePinging).toBe('reading');
+            expect(service.state).toBe('idle');
+        });
+
+        it('exposes reading and heating states while starting with heater voltage', async () => {
+            // arrange
+            const adcData: AdcData = { ...baseAdcData, positivePowerSupplyVoltage: 20 };
+            let resolvePing!: (value: AdcData) => void;
+            uTracerService.ping.and.returnValue(new Promise<AdcData>(resolve => resolvePing = resolve));
+            let heaterCalls = 0;
+            let resolveHeater!: () => void;
+            const heaterPromise = new Promise<void>(resolve => resolveHeater = resolve);
+            uTracerService.setHeaterVoltage.and.callFake(() => {
+                heaterCalls++;
+                if (heaterCalls === 1)
+                    return heaterPromise;
+                return Promise.resolve();
+            });
+            let stateWhenStartCalled: string | undefined;
+            uTracerService.start.and.callFake(() => {
+                stateWhenStartCalled = service.state;
+                return Promise.resolve();
+            });
+            spyOn(globalThis, 'setTimeout').and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            // act
+            const startPromise = service.start(new AbortController().signal, 200, 0x40, 0x08, 0x08, 6.3);
+            const stateWhilePinging = service.state;
+            resolvePing(adcData);
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            const stateWhileHeating = service.state;
+            resolveHeater();
+            await startPromise;
+            // assert
+            expect(stateWhilePinging).toBe('reading');
+            expect(stateWhileHeating).toBe('heating');
+            expect(stateWhenStartCalled).toBe('heating');
+            expect(service.state).toBe('ready');
+        });
+
+        it('exposes reading while a measurement is pending and returns to ready', async () => {
+            // arrange
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            uTracerService.start.and.resolveTo();
+            await service.start(new AbortController().signal);
+            let resolveMeasure!: (value: AdcData) => void;
+            uTracerService.measure.and.returnValue(new Promise<AdcData>(resolve => resolveMeasure = resolve));
+            // act
+            const pending = service.measure(20, 0x40, 100, 0, -2, 6.3);
+            const stateWhileMeasuring = service.state;
+            resolveMeasure({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            await pending;
+            // assert
+            expect(stateWhileMeasuring).toBe('reading');
+            expect(service.state).toBe('ready');
+        });
+    });
+
+    describe('heater ramp timing', () => {
+
+        it('advances the heater ramp one second per step with fake timers', async () => {
+            // arrange
+            jasmine.clock().install();
+            try {
+                uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+                uTracerService.setHeaterVoltage.and.resolveTo();
+                uTracerService.start.and.resolveTo();
+                const statuses: { voltage: number; percentage: number }[] = [];
+                service.heater$.subscribe(status => statuses.push(status));
+                // act
+                const startPromise = service.start(new AbortController().signal, 200, 0x40, 0x03, 0x04, 6.3);
+                for (let i = 0; i < 20; i++)
+                    await Promise.resolve();
+                const callsAfterFirstStep = uTracerService.setHeaterVoltage.calls.count();
+                jasmine.clock().tick(1000);
+                for (let i = 0; i < 20; i++)
+                    await Promise.resolve();
+                const callsAfterSecondStep = uTracerService.setHeaterVoltage.calls.count();
+                for (let i = 0; i < 14; i++) {
+                    jasmine.clock().tick(1000);
+                    for (let j = 0; j < 20; j++)
+                        await Promise.resolve();
+                }
+                await startPromise;
+                // assert
+                expect(callsAfterFirstStep).toBe(1);
+                expect(callsAfterSecondStep).toBe(2);
+                expect(uTracerService.setHeaterVoltage).toHaveBeenCalledTimes(15);
+                expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(20, 0.63);
+                expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(20, 6.3);
+                expect(uTracerService.start).toHaveBeenCalledWith(200, 0x40, 0x03, 0x04);
+                expect(statuses[0]).toEqual({ voltage: 0, percentage: 0 });
+                expect(statuses[statuses.length - 1]).toEqual({ voltage: 6.3, percentage: 100 });
+                expect(service.state).toBe('ready');
+            }
+            finally {
+                jasmine.clock().uninstall();
+            }
+        });
+    });
+
+    describe('abort stages', () => {
+
+        it('aborts initialization before ping and emits an aborted error', async () => {
+            // arrange
+            const controller = new AbortController();
+            let resolveStart!: () => void;
+            uTracerService.start.and.returnValue(new Promise<void>(resolve => resolveStart = resolve));
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const promise = service.initialize(controller.signal);
+            controller.abort();
+            resolveStart();
+            await promise;
+            // assert
+            expect(uTracerService.ping).not.toHaveBeenCalled();
+            expect(errors.length).toBe(1);
+            expect(errors[0].message).toBe('uTracer reader initialization aborted');
+            expect(service.state).toBe('idle');
+        });
+
+        it('aborts initialization after ping when the signal is aborted during the ping', async () => {
+            // arrange
+            const controller = new AbortController();
+            uTracerService.start.and.resolveTo();
+            let resolvePing!: (value: AdcData) => void;
+            uTracerService.ping.and.returnValue(new Promise<AdcData>(resolve => resolvePing = resolve));
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const promise = service.initialize(controller.signal);
+            for (let i = 0; i < 4; i++)
+                await Promise.resolve();
+            controller.abort();
+            resolvePing({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            await promise;
+            // assert
+            expect(errors.length).toBe(1);
+            expect(errors[0].message).toBe('uTracer reader initialization aborted');
+            expect(service.state).toBe('idle');
+        });
+
+        it('aborts start before heating when the signal is aborted during the ping', async () => {
+            // arrange
+            const controller = new AbortController();
+            let resolvePing!: (value: AdcData) => void;
+            uTracerService.ping.and.returnValue(new Promise<AdcData>(resolve => resolvePing = resolve));
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const promise = service.start(controller.signal, 200, 0x40, 0x08, 0x08, 6.3);
+            controller.abort();
+            resolvePing({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            await promise;
+            // assert
+            expect(uTracerService.setHeaterVoltage).not.toHaveBeenCalled();
+            expect(uTracerService.start).not.toHaveBeenCalled();
+            expect(errors.length).toBe(0);
+            expect(service.state).toBe('idle');
+        });
+
+        it('aborts start after heating and turns off the heater before configuration completes', async () => {
+            // arrange
+            const controller = new AbortController();
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            uTracerService.setHeaterVoltage.and.resolveTo();
+            let startStarted = false;
+            let resolveStart!: () => void;
+            uTracerService.start.and.callFake(() => {
+                startStarted = true;
+                return new Promise<void>(resolve => resolveStart = resolve);
+            });
+            spyOn(globalThis, 'setTimeout').and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const promise = service.start(controller.signal, 200, 0x40, 0x08, 0x08, 6.3);
+            for (let i = 0; i < 200 && !startStarted; i++)
+                await Promise.resolve();
+            controller.abort();
+            resolveStart();
+            await promise;
+            // assert
+            expect(startStarted).toBeTrue();
+            expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(0, 0);
+            expect(errors.length).toBe(0);
+            expect(service.state).toBe('idle');
+        });
+    });
+
+    describe('heater shutdown on start error', () => {
+
+        it('turns off the heater and emits an error when the start command fails', async () => {
+            // arrange
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            uTracerService.setHeaterVoltage.and.resolveTo();
+            uTracerService.start.and.rejectWith(new Error('start failed'));
+            spyOn(globalThis, 'setTimeout').and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            await service.start(new AbortController().signal, 200, 0x40, 0x08, 0x08, 6.3);
+            // assert
+            expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(0, 0);
+            expect(errors.length).toBe(1);
+            expect(errors[0].message).toBe('Failed to start uTracer reading');
+            expect(service.state).toBe('idle');
+        });
+
+        it('keeps the error state when heater shutdown fails after a start error', async () => {
+            // arrange
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            uTracerService.setHeaterVoltage.and.callFake((_positivePowerSupplyVoltage: number, voltage: number) => {
+                if (voltage === 0)
+                    return Promise.reject(new Error('off failed'));
+                return Promise.resolve();
+            });
+            uTracerService.start.and.rejectWith(new Error('start failed'));
+            spyOn(globalThis, 'setTimeout').and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            spyOn(console, 'error');
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            await service.start(new AbortController().signal, 200, 0x40, 0x08, 0x08, 6.3);
+            // assert
+            expect(console.error).toHaveBeenCalled();
+            expect(errors.length).toBe(1);
+            expect(errors[0].message).toBe('Failed to start uTracer reading');
+            expect(service.state).toBe('error');
+            expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(0, 0);
+        });
+    });
+
+    describe('stop coverage', () => {
+
+        it('reuses a single in-flight stop request', async () => {
+            // arrange
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            uTracerService.start.and.resolveTo();
+            await service.start(new AbortController().signal);
+            uTracerService.cancelActiveCommand.calls.reset();
+            uTracerService.end.calls.reset();
+            let resolveCancel!: () => void;
+            uTracerService.cancelActiveCommand.and.returnValue(new Promise<void>(resolve => resolveCancel = resolve));
+            // act
+            const firstStop = service.stop();
+            const secondStop = service.stop();
+            resolveCancel();
+            await Promise.all([firstStop, secondStop]);
+            // assert
+            expect(uTracerService.cancelActiveCommand).toHaveBeenCalledTimes(1);
+            expect(uTracerService.end).toHaveBeenCalledTimes(1);
+            expect(service.state).toBe('idle');
+        });
+
+        it('stops during initialization and aborts pending work', async () => {
+            // arrange
+            let resolveStart!: () => void;
+            uTracerService.start.and.returnValue(new Promise<void>(resolve => resolveStart = resolve));
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const initPromise = service.initialize(new AbortController().signal);
+            await service.stop();
+            resolveStart();
+            await initPromise;
+            // assert
+            expect(uTracerService.cancelActiveCommand).toHaveBeenCalled();
+            expect(uTracerService.end).toHaveBeenCalled();
+            expect(errors.length).toBe(1);
+            expect(errors[0].message).toBe('uTracer reader initialization aborted');
+            expect(service.state).toBe('idle');
+        });
+
+        it('stops during a read and keeps the reader idle', async () => {
+            // arrange
+            let resolvePing!: (value: AdcData) => void;
+            uTracerService.ping.and.returnValue(new Promise<AdcData>(resolve => resolvePing = resolve));
+            const errors: Error[] = [];
+            service.error$.subscribe(error => errors.push(error));
+            // act
+            const readPromise = service.read();
+            const stateWhileReading = service.state;
+            await service.stop();
+            resolvePing({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            await readPromise;
+            // assert
+            expect(stateWhileReading).toBe('reading');
+            expect(uTracerService.cancelActiveCommand).toHaveBeenCalled();
+            expect(errors.length).toBe(0);
+            expect(service.state).toBe('idle');
+        });
+
+        it('ignores read while initialization is still in progress', async () => {
+            // arrange
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            let resolveStart!: () => void;
+            uTracerService.start.and.returnValue(new Promise<void>(resolve => resolveStart = resolve));
+            // act
+            const initPromise = service.initialize(new AbortController().signal);
+            await service.read();
+            resolveStart();
+            await initPromise;
+            // assert
+            expect(uTracerService.ping).toHaveBeenCalledTimes(1);
+            expect(service.state).toBe('idle');
+        });
+
+        it('reuses an in-flight heater shutdown during concurrent stop and start abort', async () => {
+            // arrange
+            const controller = new AbortController();
+            uTracerService.ping.and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            let resolveRamp!: () => void;
+            const rampPromise = new Promise<void>(resolve => resolveRamp = resolve);
+            let resolveOff!: () => void;
+            const offPromise = new Promise<void>(resolve => resolveOff = resolve);
+            let offCalls = 0;
+            uTracerService.setHeaterVoltage.and.callFake((_positivePowerSupplyVoltage: number, voltage: number) => {
+                if (voltage === 0) {
+                    offCalls++;
+                    return offPromise;
+                }
+                return rampPromise;
+            });
+            uTracerService.end.and.resolveTo();
+            // act
+            const startPromise = service.start(controller.signal, 0, 0x40, 0x08, 0x08, 6.3);
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            controller.abort();
+            resolveRamp();
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            const stopPromise = service.stop();
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            resolveOff();
+            await Promise.all([startPromise, stopPromise]);
+            // assert
+            expect(offCalls).toBe(1);
+            expect(uTracerService.setHeaterVoltage).toHaveBeenCalledWith(0, 0);
+            expect(service.state).toBe('idle');
+        });
+    });
 });
