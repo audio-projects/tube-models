@@ -21,6 +21,7 @@ import { parseUtdFile } from '../services/file-parser-service';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { validateTubeForSave } from '../services/tube-validation';
 import { FormsModule } from '@angular/forms';
+import { LoggerService } from '../services/logger.service';
 import { NormanKorenPentodeModelParametersComponent } from './norman-koren-pentode-model-parameters.component';
 import { NormanKorenTriodeModelParametersComponent } from './norman-koren-triode-model-parameters.component';
 import { UTracerService } from '../services/utracer.service';
@@ -43,26 +44,35 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
     tube: TubeInformation | null = null;
     isNewTube = false;
     uploadProgress = 0;
-    activeTab = 'upload'; // For tab management
-    selectedFileForPlot: TubeFile | null = null; // Track file selected for plotting
+    // track the active tab
+    activeTab = 'upload';
+    // track the file selected for plotting
+    selectedFileForPlot: TubeFile | null = null;
     isCalculatingTriodeParameters = false;
     isCalculatingPentodeParameters = false;
     isCalculatingDerkParameters = false;
     isCalculatingDerkEParameters = false;
-    isElectricalSpecsExpanded = false; // For collapsible Electrical Specifications section
-    isSerialImporting = false; // Track serial import state
-    serialImportProgress = ''; // Serial import progress message
-    showUTracerModal = false; // Show uTracer import modal
-    isSerialConnected = false; // Track serial connection status
-    isSerialSupported = false; // Track if Web Serial API is supported
+    // track the collapsible electrical specifications section
+    isElectricalSpecsExpanded = false;
+    // track serial import state
+    isSerialImporting = false;
+    // track serial import progress text
+    serialImportProgress = '';
+    // control the uTracer import modal
+    showUTracerModal = false;
+    // track serial connection status
+    isSerialConnected = false;
+    // track whether Web Serial API support was detected
+    isSerialSupported = false;
 
-    // services
+    // inject application services
     private analyticsService = inject(AnalyticsService);
     private route = inject(ActivatedRoute);
     private router = inject(Router);
     private firebaseTubeService = inject(FirebaseTubeService);
     private authService = inject(AuthService);
     private toastService = inject(ToastService);
+    private logger = inject(LoggerService);
     private uTracerService = inject(UTracerService);
     private cdr = inject(ChangeDetectorRef);
 
@@ -127,9 +137,10 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             lastUpdatedOn: new Date().toISOString().split('T')[0],
             type: 'Triode',
             files: [],
-            owner: this.authService.getCurrentUser()?.uid // Set owner for new tubes
+            // set the owner for new tubes
+            owner: this.authService.getCurrentUser()?.uid
         };
-        // Set default tab based on files
+        // set default tab based on files
         this.setDefaultTab(newTube);
         return newTube;
     }
@@ -170,7 +181,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     private setDefaultTab(tube: TubeInformation) {
-        // Default to 'plot' if there are files, otherwise 'upload'
+        // default to 'plot' if there are files, otherwise 'upload'
         this.activeTab = tube.files && tube.files.length > 0 ? 'plot' : 'upload';
     }
 
@@ -179,19 +190,19 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
-        // Check if user is authenticated
+        // check if user is authenticated
         if (!this.authService.isAuthenticated()) {
             this.toastService.error('You must be signed in to save tubes.');
             return;
         }
 
-        // Validate required fields
+        // validate required fields
         if (!this.tube.name || this.tube.name.trim() === '') {
             this.toastService.error('Tube name is required.');
             return;
         }
 
-        // Check ownership when updating an existing tube
+        // check ownership when updating an existing tube
         if (!this.isNewTube && !this.firebaseTubeService.isOwner(this.tube)) {
             this.toastService.error('You can only update tubes that you created.');
             return;
@@ -219,21 +230,18 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
-        console.log('Saving tube:', this.tube);
-
         try {
             if (this.isNewTube) {
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                const { id, ...tubeData } = this.tube; // Remove ID for new tubes
+                const { id, ...tubeData } = this.tube;
                 this.firebaseTubeService.saveTube(tubeData).subscribe({
                     next: (savedTube: TubeInformation) => {
-                        console.log('Tube saved successfully:', savedTube);
                         this.tube = savedTube;
                         this.isNewTube = false;
                         this.toastService.success(`Tube "${savedTube.name}" created successfully!`);
-                        // Track tube save event (new tube)
+                        // track tube save event (new tube)
                         this.analyticsService.logTubeSave(savedTube.id || '', false);
-                        // Navigate to edit mode after saving new tube
+                        // navigate to edit mode after saving new tube
                         this.router.navigate(['/tube', savedTube.id]);
                         // update view after async save
                         this.cdr.markForCheck();
@@ -245,13 +253,12 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 });
             }
             else {
-                // Update existing tube
+                // update existing tube
                 this.firebaseTubeService.updateTube(this.tube).subscribe({
                     next: (savedTube: TubeInformation) => {
-                        console.log('Tube updated successfully:', savedTube);
                         this.tube = savedTube;
                         this.toastService.success(`Tube "${savedTube.name}" updated successfully!`);
-                        // Track tube save event (update)
+                        // track tube save event (update)
                         this.analyticsService.logTubeSave(savedTube.id || '', true);
                         // update view after async update
                         this.cdr.markForCheck();
@@ -275,7 +282,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
-        // Check if user is authenticated and is the owner
+        // check if user is authenticated and is the owner
         if (!this.authService.isAuthenticated()) {
             this.toastService.error('You must be signed in to delete tubes.');
             return;
@@ -289,12 +296,9 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         this.toastService.confirm(
             `Are you sure you want to delete "${this.tube.name}"? This action cannot be undone.`,
             () => {
-                console.log('Deleting tube:', this.tube);
-
                 this.firebaseTubeService.deleteTube(this.tube!).subscribe({
                     next: (success: boolean) => {
                         if (success) {
-                            console.log(`Tube "${this.tube!.name}" deleted successfully`);
                             this.toastService.success(`Tube "${this.tube!.name}" deleted successfully!`);
                             this.router.navigate(['/tube']);
                         }
@@ -315,7 +319,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.tube = this.createNewTube();
         }
         else {
-            // Reload original tube data
+            // reload original tube data
             this.loadTube(this.tubeId);
         }
     }
@@ -375,7 +379,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             return;
         }
 
-        // TODO: Implement duplicate functionality with Firebase
+        // todo: implement duplicate functionality with Firebase
         this.toastService.info('Duplicate functionality will be implemented in future updates.');
     }
 
@@ -443,16 +447,16 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         if (processedFiles > 0)
             this.toastService.success(`Successfully processed ${processedFiles} of ${totalFiles} files.`);
 
-        // Track file upload event
+        // track file upload event
         if (processedFiles > 0) {
             const fileExtension = files[0].name.split('.').pop() || 'unknown';
             this.analyticsService.logTubeUpload(`.${fileExtension}`, this.tube.type);
         }
 
-        // Reset progress after a short delay
+        // reset progress after a short delay
         setTimeout(() => {
             this.uploadProgress = 0;
-            // Clear the file input
+            // clear the file input
             if (this.fileInput) {
                 this.fileInput.nativeElement.value = '';
             }
@@ -496,12 +500,12 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         try {
-            // Only request port if not already connected
+            // only request port if not already connected
             if (!this.isSerialConnected) {
                 this.isSerialImporting = true;
                 this.serialImportProgress = 'Requesting serial port access...';
 
-                // Request port from user (using required 9600-8-N-1 configuration)
+                // request port from user (using required 9600-8-N-1 configuration)
                 await this.uTracerService.connect();
 
                 this.serialImportProgress = 'Connected to uTracer';
@@ -509,13 +513,13 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.isSerialConnected = true;
             }
 
-            // Show the uTracer modal for import
+            // show the uTracer modal for import
             this.showUTracerModal = true;
         }
         catch (error) {
             console.error('Serial port connection error:', error);
 
-            // Check if user cancelled the port selection
+            // check if user cancelled the port selection
             const errorMessage = error instanceof Error ? error.message : String(error);
             const isUserCancellation = errorMessage.includes('No port selected') || errorMessage.includes('NotFoundError');
 
@@ -535,7 +539,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             this.tube.files.push(file);
             this.toastService.success(`Successfully imported file "${file.name}" from uTracer.`);
 
-            // Track file import event
+            // track file import event
             this.analyticsService.logTubeUpload('.utd', this.tube.type);
         }
     }
@@ -595,20 +599,6 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     viewFileData(file: TubeFile) {
-        // Create a modal or popup to display file data
-        const data = {
-            name: file.name,
-            measurementType: file.measurementType,
-            seriesCount: file.series.length,
-            totalPoints: this.getTotalPointsCount(file),
-            series: file.series.map((series: Series) => ({
-                pointCount: series.points.length,
-                firstPoint: series.points[0],
-                lastPoint: series.points[series.points.length - 1]
-            }))
-        };
-
-        console.log('File data:', data);
         const egOffsetText = file.egOffset !== 0 ? `\nGrid Offset: ${file.egOffset}V` : '';
         this.toastService.info(`File: ${file.name}\nType: ${file.measurementTypeLabel}\nSeries: ${file.series.length}\nTotal Points: ${this.getTotalPointsCount(file)}${egOffsetText}`, 'File Information');
     }
@@ -617,7 +607,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         return file.series.reduce((total: number, series: Series) => total + series.points.length, 0);
     }
 
-    // Plot file method
+    // plot file method
     plotFile(file: TubeFile) {
         if (file.measurementType === 'UNKNOWN') {
             this.toastService.warning('Cannot plot file: measurement type could not be determined. Please check the file format.', 'Unknown File Type');
@@ -626,11 +616,11 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.selectedFileForPlot = file;
         this.setActiveTab('plot');
-        // Track plot generation event
+        // track plot generation event
         this.analyticsService.logPlotGeneration(file.measurementTypeLabel || 'unknown', this.tube?.type || 'unknown');
     }
 
-    // File selection for plotting
+    // file selection for plotting
     selectFileForPlot(file: TubeFile) {
         if (file.measurementType === 'UNKNOWN') {
             this.toastService.warning('Cannot plot file: measurement type could not be determined. Please check the file format.', 'Unknown File Type');
@@ -656,26 +646,28 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.isCalculatingTriodeParameters = true;
 
-        // Track parameter calculation start
+        // track parameter calculation start
         this.analyticsService.logParameterCalculation('norman-koren-triode', 'triode');
 
         try {
-            // Create a web worker for calculation
+            // create a web worker for calculation
             const worker = new Worker(new URL('../workers/optimize-norman-koren-triode-model-parameters.worker.ts', import.meta.url), { type: 'module' });
 
             worker.postMessage({
                 files: this.tube.files,
-                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000, // Default to 1000W if not specified
-                algorithm: 1,  // 0 = Levenberg-Marquardt, 1 = Powell
+                // default to 1000W if not specified
+                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000,
+                // use Powell by default (0 = Levenberg-Marquardt, 1 = Powell)
+                algorithm: 1,
                 trace: undefined
             });
 
             worker.onmessage = (e) => {
                 // data
                 const result = e.data;
-                // Handle different message types from worker
+                // handle different message types from worker
                 if (result.type === 'succeeded') {
-                    // Extract parameters from the worker result
+                    // extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
                         this.tube = {
@@ -717,7 +709,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 else if (result.type === 'notification' || result.type === 'log') {
                     // log message
-                    console.log(`${result.type}: ${result.text}`);
+                    this.logger.debug(`${result.type}: ${result.text}`);
                 }
             };
 
@@ -751,26 +743,28 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.isCalculatingPentodeParameters = true;
 
-        // Track parameter calculation start
+        // track parameter calculation start
         this.analyticsService.logParameterCalculation('norman-koren-pentode', this.tube.type);
 
         try {
-            // Create a web worker for pentode calculation
+            // create a web worker for pentode calculation
             const worker = new Worker(new URL('../workers/optimize-norman-koren-new-pentode-model-parameters.worker.ts', import.meta.url), { type: 'module' });
 
             worker.postMessage({
                 files: this.tube.files,
-                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000, // Default to 1000W if not specified
-                algorithm: 1,  // 0 = Levenberg-Marquardt, 1 = Powell
+                // default to 1000W if not specified
+                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000,
+                // use Powell by default (0 = Levenberg-Marquardt, 1 = Powell)
+                algorithm: 1,
                 trace: undefined
             });
 
             worker.onmessage = (e) => {
                 // data
                 const result = e.data;
-                // Handle different message types from worker
+                // handle different message types from worker
                 if (result.type === 'succeeded') {
-                    // Extract parameters from the worker result
+                    // extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
                         this.tube = {
@@ -813,7 +807,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 else if (result.type === 'notification' || result.type === 'log') {
                     // log message
-                    console.log(`${result.type}: ${result.text}`);
+                    this.logger.debug(`${result.type}: ${result.text}`);
                 }
             };
 
@@ -848,27 +842,30 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.isCalculatingDerkParameters = true;
 
-        // Track parameter calculation start
+        // track parameter calculation start
         this.analyticsService.logParameterCalculation('derk-pentode', this.tube.type);
 
         try {
-            // Create a web worker for Derk model calculation
+            // create a web worker for Derk model calculation
             const worker = new Worker(new URL('../workers/optimize-derk-model-parameters.worker.ts', import.meta.url), { type: 'module' });
 
             worker.postMessage({
                 files: this.tube.files,
-                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000, // Default to 1000W if not specified
-                secondaryEmission: this.tube.derkModelParameters?.secondaryEmission || false, // Use the actual checkbox value
-                algorithm: 1,  // 0 = Levenberg-Marquardt, 1 = Powell
+                // default to 1000W if not specified
+                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000,
+                // use the actual checkbox value
+                secondaryEmission: this.tube.derkModelParameters?.secondaryEmission || false,
+                // use Powell by default (0 = Levenberg-Marquardt, 1 = Powell)
+                algorithm: 1,
                 trace: undefined
             });
 
             worker.onmessage = (e) => {
                 // data
                 const result = e.data;
-                // Handle different message types from worker
+                // handle different message types from worker
                 if (result.type === 'succeeded') {
-                    // Extract parameters from the worker result
+                    // extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
                         // update model
@@ -918,7 +915,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 else if (result.type === 'notification' || result.type === 'log') {
                     // log message
-                    console.log(`${result.type}: ${result.text}`);
+                    this.logger.debug(`${result.type}: ${result.text}`);
                 }
             };
 
@@ -953,27 +950,30 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.isCalculatingDerkEParameters = true;
 
-        // Track parameter calculation start
+        // track parameter calculation start
         this.analyticsService.logParameterCalculation('derke-pentode', this.tube.type);
 
         try {
-            // Create a web worker for Derk model calculation
+            // create a web worker for Derk model calculation
             const worker = new Worker(new URL('../workers/optimize-derke-model-parameters.worker.ts', import.meta.url), { type: 'module' });
 
             worker.postMessage({
                 files: this.tube.files,
-                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000, // Default to 1000W if not specified
-                secondaryEmission: this.tube.derkEModelParameters?.secondaryEmission || false, // Use the actual checkbox value
-                algorithm: 1,  // 0 = Levenberg-Marquardt, 1 = Powell
+                // default to 1000W if not specified
+                maximumPlateDissipation: this.tube.maximumPlateDissipation || 1000,
+                // use the actual checkbox value
+                secondaryEmission: this.tube.derkEModelParameters?.secondaryEmission || false,
+                // use Powell by default (0 = Levenberg-Marquardt, 1 = Powell)
+                algorithm: 1,
                 trace: undefined
             });
 
             worker.onmessage = (e) => {
                 // data
                 const result = e.data;
-                // Handle different message types from worker
+                // handle different message types from worker
                 if (result.type === 'succeeded') {
-                    // Extract parameters from the worker result
+                    // extract parameters from the worker result
                     const params = result.parameters;
                     if (params) {
                         // update model
@@ -1023,7 +1023,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 else if (result.type === 'notification' || result.type === 'log') {
                     // log message
-                    console.log(`${result.type}: ${result.text}`);
+                    this.logger.debug(`${result.type}: ${result.text}`);
                 }
             };
 
@@ -1051,7 +1051,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         }
     }
 
-    // Tab management methods
+    // tab management methods
     setActiveTab(tab: string) {
         this.activeTab = tab;
     }
@@ -1060,7 +1060,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         return this.activeTab === tab;
     }
 
-    // Electrical Specifications collapse toggle
+    // electrical Specifications collapse toggle
     toggleElectricalSpecs() {
         this.isElectricalSpecsExpanded = !this.isElectricalSpecsExpanded;
     }
