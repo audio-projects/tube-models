@@ -24,6 +24,7 @@ import {
 } from '../files';
 import { FormsModule } from '@angular/forms';
 import { ModelService } from '../services/model.service';
+import { ToastService } from '../services/toast.service';
 import { normanKorenNewPentodeModel } from '../workers/models/norman-koren-new-pentode-model';
 import { normanKorenNewPentodeModelError } from '../workers/models/norman-koren-new-pentode-model-error';
 import { normanKorenTriodeModel } from '../workers/models/norman-koren-triode-model';
@@ -52,6 +53,7 @@ export class TubePlotComponent implements OnChanges, AfterViewInit, OnDestroy {
     modelRmse: number | null = null;
     private circuitService = inject(CircuitService);
     private modelService = inject(ModelService);
+    private toastService = inject(ToastService);
 
     ngAfterViewInit() {
         // update flag
@@ -1045,61 +1047,62 @@ export class TubePlotComponent implements OnChanges, AfterViewInit, OnDestroy {
     }
 
     canGenerateCircuit(): boolean {
-        // check if we can generate a circuit for the current file and model
+        // check required circuit inputs exist
         if (!this.file || !this.tube || !this.selectedModel)
             return false;
-        // triode
-        if (this.selectedModel === 'norman-koren-triode')
-            return this.file.measurementType === 'IP_VA_VG_VH' || this.file.measurementType === 'IPIS_VAVS_VG_VH' || this.file.measurementType === 'IPIS_VA_VG_VS_VH';
-        // pentode
-        return this.file.measurementType === 'IPIS_VA_VG_VS_VH';
+        // delegate support checks to the circuit service
+        return this.circuitService.canGenerateCircuit(this.selectedModel, this.file);
     }
 
     downloadCircuit(): void {
-        // Validate we can generate the circuit
+        // validate we can generate the circuit
         if (!this.canGenerateCircuit() || !this.file || !this.tube) {
             return;
         }
         // create filename from current file name, replace utd extension by ".cir"
         const filename = this.file.name.replace(/\.utd$/i, '') + '.cir';
-        // Generate circuit content based on selected model
+        // generate circuit content based on selected model
         let circuitContent = '';
+        // collect simulator instructions
+        let instructions = '';
         // model specific
         if (this.selectedModel === 'norman-koren-triode') {
             // generate triode plate characteristics circuit
             circuitContent = this.circuitService.generateTriodePlateCharacteristicsCircuit(this.tube, this.file, this.modelService.getTriodeModel(this.tube), this.modelService.getTriodeModelDefinition());
             // instructions
-            circuitContent += `\n* ngspice: ngspice -b ${filename}`;
-            circuitContent += `\n* ltspice: remove the .control section, run the simulation and plot i(R4)\n`;
+            instructions = `\n* ngspice: ngspice -b ${filename}`;
+            instructions += `\n* ltspice: remove the .control section, run the simulation and plot i(R4)\n`;
         }
         else if (this.selectedModel === 'norman-koren-pentode') {
             // generate pentode plate characteristics circuit
             circuitContent = this.circuitService.generatePentodePlateCharacteristicsCircuit(this.tube, this.file, this.modelService.getPentodeModel(this.tube), this.modelService.getPentodeModelDefinition());
             // instructions
-            circuitContent += `\n* ngspice: ngspice -b ${filename}`;
-            circuitContent += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
+            instructions = `\n* ngspice: ngspice -b ${filename}`;
+            instructions += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
         }
         else if (this.selectedModel === 'derk-pentode') {
             // generate derk pentode plate characteristics circuit
             circuitContent = this.circuitService.generatePentodePlateCharacteristicsCircuit(this.tube, this.file, this.modelService.getDerkModel(this.tube), this.modelService.getDerkModelDefinition(this.tube.derkModelParameters?.secondaryEmission || false));
             // instructions
-            circuitContent += `\n* ngspice: ngspice -b ${filename}`;
-            circuitContent += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
+            instructions = `\n* ngspice: ngspice -b ${filename}`;
+            instructions += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
         }
         else if (this.selectedModel === 'derke-pentode') {
             // generate derke pentode plate characteristics circuit
             circuitContent = this.circuitService.generatePentodePlateCharacteristicsCircuit(this.tube, this.file, this.modelService.getDerkEModel(this.tube), this.modelService.getDerkEModelDefinition(this.tube.derkEModelParameters?.secondaryEmission || false));
             // instructions
-            circuitContent += `\n* ngspice: ngspice -b ${filename}`;
-            circuitContent += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
+            instructions = `\n* ngspice: ngspice -b ${filename}`;
+            instructions += `\n* ltspice: remove the .control section, run the simulation and plot i(R4) and i(R5)\n`;
         }
         // check if generation was successful (not an error message)
         if (circuitContent.startsWith('* Error:')) {
-            // alert user
-            alert(circuitContent);
-            // exit
+            // report the error through the toast service
+            this.toastService.error(this.getCircuitErrorMessage(circuitContent), 'Circuit Generation Failed');
+            // exit without downloading
             return;
         }
+        // append simulator instructions after successful generation
+        circuitContent += instructions;
         // create blob and download
         const blob = new Blob([circuitContent], { type: 'text/plain' });
         const url = window.URL.createObjectURL(blob);
@@ -1109,6 +1112,13 @@ export class TubePlotComponent implements OnChanges, AfterViewInit, OnDestroy {
         link.click();
         // cleanup
         window.URL.revokeObjectURL(url);
+    }
+
+    private getCircuitErrorMessage(circuitContent: string): string {
+        // remove SPICE comment prefixes from diagnostic lines
+        const message = circuitContent.replace(/^\* (?:Error:\s*)?/gm, '');
+        // join diagnostic lines into a single toast message
+        return message.replace(/\n+/g, ' ').trim();
     }
 
     private updateAvailableModels() {
