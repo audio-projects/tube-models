@@ -1,4 +1,6 @@
-export const DATASHEET_URL_ERROR_MESSAGE = 'Datasheet URL must use http:// or https://.';
+export const DATASHEET_URL_ERROR_MESSAGE = 'Datasheet URL must use https://.';
+
+const datasheetUrlPattern = /^https:\/\/\S+$/;
 
 export function getSafeDatasheetUrl(value: string | undefined): string | null {
     // treat missing or blank values as no datasheet url
@@ -9,11 +11,14 @@ export function getSafeDatasheetUrl(value: string | undefined): string | null {
     // reject blank values after trimming
     if (!trimmedUrl)
         return null;
+    // require the lowercase https scheme with no internal whitespace
+    if (!datasheetUrlPattern.test(trimmedUrl))
+        return null;
     try {
         // parse the value with the standard url parser
         const parsedUrl = new URL(trimmedUrl);
-        // allow only http and https schemes
-        if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:')
+        // allow only the https scheme
+        if (parsedUrl.protocol === 'https:')
             return trimmedUrl;
     }
     catch {

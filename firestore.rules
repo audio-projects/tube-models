@@ -11,12 +11,112 @@ service cloud.firestore {
       return isSignedIn() && resource != null && resource.data.owner == request.auth.uid;
     }
 
+    function isValidDatasheetUrl(data) {
+      let url = data.get('datasheetUrl', '');
+      return url is string
+          && url.size() <= 2048
+          && (url.size() == 0 || url.matches('^https://\\S+$'));
+    }
+
+    function isValidTriodeModelParameters(params) {
+      return params is map
+          && params.keys().hasOnly(['mu', 'ex', 'kg1', 'kp', 'kvb', 'calculatedOn', 'rmse'])
+          && params.get('mu', 0) is number
+          && params.get('ex', 0) is number
+          && params.get('kg1', 0) is number
+          && params.get('kp', 0) is number
+          && params.get('kvb', 0) is number
+          && params.get('rmse', 0) is number
+          && params.get('calculatedOn', '') is string;
+    }
+
+    function isValidPentodeModelParameters(params) {
+      return params is map
+          && params.keys().hasOnly(['mu', 'ex', 'kg1', 'kg2', 'kp', 'kvb', 'calculatedOn', 'rmse'])
+          && params.get('mu', 0) is number
+          && params.get('ex', 0) is number
+          && params.get('kg1', 0) is number
+          && params.get('kg2', 0) is number
+          && params.get('kp', 0) is number
+          && params.get('kvb', 0) is number
+          && params.get('rmse', 0) is number
+          && params.get('calculatedOn', '') is string;
+    }
+
+    function isValidDerkModelParameters(params) {
+      return params is map
+          && params.keys().hasOnly(['mu', 'ex', 'kg1', 'kg2', 'kp', 'kvb', 'a', 'alphaS', 'beta', 'secondaryEmission', 's', 'alphaP', 'lambda', 'v', 'w', 'calculatedOn', 'rmse'])
+          && params.get('mu', 0) is number
+          && params.get('ex', 0) is number
+          && params.get('kg1', 0) is number
+          && params.get('kg2', 0) is number
+          && params.get('kp', 0) is number
+          && params.get('kvb', 0) is number
+          && params.get('a', 0) is number
+          && params.get('alphaS', 0) is number
+          && params.get('beta', 0) is number
+          && params.get('secondaryEmission', false) is bool
+          && params.get('s', 0) is number
+          && params.get('alphaP', 0) is number
+          && params.get('lambda', 0) is number
+          && params.get('v', 0) is number
+          && params.get('w', 0) is number
+          && params.get('rmse', 0) is number
+          && params.get('calculatedOn', '') is string;
+    }
+
+    function isValidModelParameters(data) {
+      return isValidTriodeModelParameters(data.get('triodeModelParameters', {'mu': 0}))
+          && isValidPentodeModelParameters(data.get('pentodeModelParameters', {'mu': 0}))
+          && isValidDerkModelParameters(data.get('derkModelParameters', {'mu': 0}))
+          && isValidDerkModelParameters(data.get('derkEModelParameters', {'mu': 0}));
+    }
+
     function isValidTube(data) {
       return data != null
+          && data.keys().hasOnly(['id', 'name', 'manufacturer', 'comments', 'lastUpdatedOn', 'type', 'owner', 'datasheetUrl', 'maximumPlateDissipation', 'maximumPlateVoltage', 'maximumGrid1Voltage', 'maximumPlateCurrent', 'maximumCathodeCurrent', 'maximumGrid2Voltage', 'maximumGrid2Dissipation', 'minimumHeaterVoltage', 'maximumHeaterVoltage', 'maximumHeaterToCathodeVoltage', 'minimumHeaterToCathodeVoltage', 'heaterCurrent', 'heaterWarmupTime', 'ccg1', 'ccg2', 'ccg3', 'cg1g2', 'cg1g3', 'cg2g3', 'cg1p', 'cg2p', 'cg3p', 'ccp', 'files', 'triodeModelParameters', 'pentodeModelParameters', 'derkModelParameters', 'derkEModelParameters'])
+          && data.keys().hasAll(['name', 'owner', 'type', 'files'])
           && data.name is string
-          && data.name.size() > 0
+          && data.name.trim().size() > 0
+          && data.name.size() <= 200
           && data.owner is string
-          && data.type in ['Triode', 'Pentode', 'Tetrode'];
+          && data.owner.size() > 0
+          && data.type in ['Triode', 'Pentode', 'Tetrode']
+          && data.get('id', '') is string
+          && data.get('id', '').size() <= 128
+          && data.get('manufacturer', '') is string
+          && data.get('manufacturer', '').size() <= 200
+          && data.get('comments', '') is string
+          && data.get('comments', '').size() <= 10000
+          && data.get('lastUpdatedOn', '') is string
+          && data.get('lastUpdatedOn', '').size() <= 32
+          && isValidDatasheetUrl(data)
+          && data.get('maximumPlateDissipation', 0) is number
+          && data.get('maximumPlateVoltage', 0) is number
+          && data.get('maximumGrid1Voltage', 0) is number
+          && data.get('maximumPlateCurrent', 0) is number
+          && data.get('maximumCathodeCurrent', 0) is number
+          && data.get('maximumGrid2Voltage', 0) is number
+          && data.get('maximumGrid2Dissipation', 0) is number
+          && data.get('minimumHeaterVoltage', 0) is number
+          && data.get('maximumHeaterVoltage', 0) is number
+          && data.get('maximumHeaterToCathodeVoltage', 0) is number
+          && data.get('minimumHeaterToCathodeVoltage', 0) is number
+          && data.get('heaterCurrent', 0) is number
+          && data.get('heaterWarmupTime', 0) is number
+          && data.get('ccg1', 0) is number
+          && data.get('ccg2', 0) is number
+          && data.get('ccg3', 0) is number
+          && data.get('cg1g2', 0) is number
+          && data.get('cg1g3', 0) is number
+          && data.get('cg2g3', 0) is number
+          && data.get('cg1p', 0) is number
+          && data.get('cg2p', 0) is number
+          && data.get('cg3p', 0) is number
+          && data.get('ccp', 0) is number
+          && isValidModelParameters(data)
+          && data.get('files', null) is list
+          && data.get('files', null).size() <= 20;
     }
 
     match /tubes/{tubeId} {

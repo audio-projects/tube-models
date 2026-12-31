@@ -19,6 +19,7 @@ import { DerkPentodeModelParametersComponent } from './derk-pentode-model-parame
 import { File as TubeFile, Series } from '../files';
 import { fileParserService } from '../services/file-parser-service';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
+import { validateTubeForSave } from '../services/tube-validation';
 import { FormsModule } from '@angular/forms';
 import { NormanKorenPentodeModelParametersComponent } from './norman-koren-pentode-model-parameters.component';
 import { NormanKorenTriodeModelParametersComponent } from './norman-koren-triode-model-parameters.component';
@@ -209,6 +210,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
         // store the trimmed url and treat blank values as empty
         if (this.tube.datasheetUrl !== undefined)
             this.tube.datasheetUrl = safeDatasheetUrl ?? '';
+
+        // validate the complete tube payload before saving
+        const validationError = validateTubeForSave(this.tube);
+        // stop when the tube payload is invalid
+        if (validationError) {
+            this.toastService.error(validationError);
+            return;
+        }
 
         console.log('Saving tube:', this.tube);
 
