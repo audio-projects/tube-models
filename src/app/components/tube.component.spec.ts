@@ -1149,6 +1149,211 @@ describe('TubeComponent', () => {
             // assert
             expect(createElementSpy).not.toHaveBeenCalled();
         });
+
+        it('should export tube when the header export button is clicked', () => {
+            // arrange
+            firebaseTubeService.getTubeById.and.returnValue(of(mockTube));
+            fixture.detectChanges();
+            spyOn(component, 'exportTube');
+            const exportButton = fixture.nativeElement.querySelector('button[title="Export Tube as JSON"]') as HTMLButtonElement;
+            // act
+            exportButton.click();
+            // assert
+            expect(component.exportTube).toHaveBeenCalled();
+        });
+    });
+
+    describe('importTubeJson', () => {
+        it('should import an exported tube as a new tube owned by the current user', async () => {
+            // arrange
+            const exportedTube: TubeInformation = {
+                ...mockTube,
+                id: 'old-id',
+                owner: 'other-user',
+                files: [mockTubeFile],
+                triodeModelParameters: { mu: 100, ex: 1.4, kg1: 1060, kp: 600, kvb: 300, calculatedOn: '2023-10-01T12:00:00Z', rmse: 0.5 }
+            };
+            component.tube = exportedTube;
+            const mockAnchor = {
+                href: '',
+                download: '',
+                click: jasmine.createSpy('click')
+            } as unknown as HTMLAnchorElement;
+            spyOn(document, 'createElement').and.returnValue(mockAnchor);
+            let exportedBlob: Blob | undefined;
+            spyOn(URL, 'createObjectURL').and.callFake((blob: Blob | MediaSource) => {
+                exportedBlob = blob as Blob;
+                return 'blob:url';
+            });
+            spyOn(URL, 'revokeObjectURL');
+            spyOn(document.body, 'appendChild');
+            spyOn(document.body, 'removeChild');
+            component.exportTube();
+            const exportedJson = await exportedBlob!.text();
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            const savedTube: TubeInformation = {
+                ...exportedTube,
+                id: 'new-id',
+                owner: 'user123',
+                lastUpdatedOn: '2026-12-30'
+            };
+            firebaseTubeService.saveTube.and.returnValue(of(savedTube));
+            const file = new File([exportedJson], 'ECC83.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(firebaseTubeService.saveTube).toHaveBeenCalled();
+            const importedPayload = firebaseTubeService.saveTube.calls.mostRecent().args[0];
+            expect(importedPayload.name).toBe('ECC83');
+            expect(importedPayload.owner).toBe('user123');
+            expect(importedPayload.files).toEqual([mockTubeFile]);
+            expect(importedPayload.triodeModelParameters).toEqual(exportedTube.triodeModelParameters);
+            expect('id' in importedPayload).toBeFalse();
+            expect(toastService.success).toHaveBeenCalledWith('Tube "ECC83" imported successfully!', 'Import Complete');
+            expect(analyticsService.logTubeUpload).toHaveBeenCalledWith('.json', 'Triode');
+            expect(router.navigate).toHaveBeenCalledWith(['/tube', 'new-id']);
+            expect(component.tube).toBe(savedTube);
+            expect(component.tubeId).toBe('new-id');
+            expect(component.isNewTube).toBeFalse();
+            expect(component.selectedFileForPlot).toBeNull();
+            expect(component.activeTab).toBe('plot');
+            expect(component.isImportingTube).toBeFalse();
+        });
+
+        it('should invoke importTubeJson when a json file is selected in the import tab', () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            firebaseTubeService.getTubeById.and.returnValue(of(mockTube));
+            fixture.detectChanges();
+            const input = fixture.nativeElement.querySelector('#jsonFile') as HTMLInputElement;
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(new File(['{}'], 'tube.json', { type: 'application/json' }));
+            input.files = dataTransfer.files;
+            const importSpy = spyOn(component, 'importTubeJson').and.resolveTo();
+            // act
+            input.dispatchEvent(new Event('change'));
+            // assert
+            expect(importSpy).toHaveBeenCalledWith(jasmine.any(File));
+            expect(importSpy.calls.mostRecent().args[0].name).toBe('tube.json');
+            expect(input.value).toBe('');
+        });
+
+        it('should disable the json file input and show a hint when signed out', () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(false);
+            firebaseTubeService.getTubeById.and.returnValue(of(mockTube));
+            // act
+            fixture.detectChanges();
+            // assert
+            const input = fixture.nativeElement.querySelector('#jsonFile') as HTMLInputElement;
+            expect(input.disabled).toBeTrue();
+            expect(fixture.nativeElement.textContent).toContain('Sign in to import tubes');
+        });
+
+        it('should reject import when the user is not signed in', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(false);
+            authService.getCurrentUser.and.returnValue(null);
+            const file = new File([JSON.stringify(mockTube)], 'tube.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('You must be signed in to import tubes.');
+            expect(firebaseTubeService.saveTube).not.toHaveBeenCalled();
+            expect(component.isImportingTube).toBeFalse();
+        });
+
+        it('should reject malformed json with an error toast', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            const file = new File(['{"name":'], 'broken.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Invalid JSON file. Please select a tube JSON export.', 'Import Failed');
+            expect(firebaseTubeService.saveTube).not.toHaveBeenCalled();
+            expect(component.isImportingTube).toBeFalse();
+        });
+
+        it('should reject invalid tube schema with an error toast', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            component.tube = { ...mockTube };
+            component.tubeId = 'tube1';
+            const invalidTube = { ...mockTube, name: '' };
+            const file = new File([JSON.stringify(invalidTube)], 'invalid.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Tube name is required', 'Import Failed');
+            expect(firebaseTubeService.saveTube).not.toHaveBeenCalled();
+            expect(component.isImportingTube).toBeFalse();
+            expect(component.tube?.name).toBe('ECC83');
+            expect(component.tubeId).toBe('tube1');
+            expect(router.navigate).not.toHaveBeenCalled();
+        });
+
+        it('should reject oversized json with an error toast', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            const points = Array.from({ length: 16000 }, (_, index) => ({ index, ip: 0, eg: 0, ep: 0, es: 0, is: 0, eh: 0 }));
+            const oversizedTube = {
+                ...mockTube,
+                files: [
+                    {
+                        name: 'oversized.utd',
+                        measurementType: 'IP_VA_VG_VH',
+                        measurementTypeLabel: 'Ia(Va, Vg)',
+                        egOffset: 0,
+                        series: [{ points }]
+                    }
+                ]
+            };
+            const file = new File([JSON.stringify(oversizedTube)], 'oversized.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Tube data is too large to save (maximum 900000 bytes).', 'Import Failed');
+            expect(firebaseTubeService.saveTube).not.toHaveBeenCalled();
+            expect(component.isImportingTube).toBeFalse();
+        });
+
+        it('should show an error toast when the save request fails', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            component.tube = { ...mockTube };
+            component.tubeId = 'tube1';
+            firebaseTubeService.saveTube.and.returnValue(throwError(() => new Error('Save error')));
+            spyOn(console, 'error');
+            const file = new File([JSON.stringify(mockTube)], 'tube.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Error importing tube. Please try again.');
+            expect(component.isImportingTube).toBeFalse();
+            expect(component.tube?.name).toBe('ECC83');
+            expect(component.tubeId).toBe('tube1');
+            expect(router.navigate).not.toHaveBeenCalled();
+        });
+
+        it('should show an error toast when saving throws synchronously', async () => {
+            // arrange
+            authService.isAuthenticated.and.returnValue(true);
+            authService.getCurrentUser.and.returnValue(mockUser);
+            firebaseTubeService.saveTube.and.throwError(new Error('Validation error'));
+            spyOn(console, 'error');
+            const file = new File([JSON.stringify(mockTube)], 'tube.json', { type: 'application/json' });
+            // act
+            await component.importTubeJson(file);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Error importing tube. Please try again.');
+            expect(component.isImportingTube).toBeFalse();
+        });
     });
 
     describe('removeFile', () => {

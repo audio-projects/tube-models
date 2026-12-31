@@ -483,6 +483,18 @@ Automatic detection of uTracer measurement configurations:
 - **Family of Curves**: Multiple constant-parameter sweeps for comprehensive characterization
 - **Statistical Analysis**: Zero values are included as valid measurements, undefined or non-finite values are skipped per field, single-point or empty series use zero variance (no `NaN`), and equivalent constant voltages are matched within an absolute 1% tolerance
 
+### Tube JSON Backup
+
+The tube editor header **Export** button downloads the complete tube record (metadata, electrical specifications, measurement files, and model parameter sets) as a pretty-printed `.json` file. The exported file includes the stored document `id` and `owner` fields.
+
+Use **Import JSON Backup** in the Import tab to restore an exported file as a new tube:
+
+- Sign in before importing. The import always creates a new tube document owned by the signed-in user and opens it in the editor; it never updates an existing document or transfers ownership.
+- The imported `id` is discarded so Firestore assigns a new document ID, and any imported `owner` is replaced with the current user's UID.
+- The payload must be a single tube JSON object with a non-empty `name`, a supported `type` (`Triode`, `Pentode`, or `Tetrode`), and valid `files`. Optional metadata, specifications, model parameters, nested files/series/points, and datasheet URLs are validated with the same schema as saving (`src/app/services/tube-validation.ts`); datasheet URLs must use `https://`.
+- The save limits apply to imports: at most 20 files, 20,000 total measurement points, and 900,000 serialized bytes.
+- Malformed JSON, invalid schema data, and oversized backups are rejected with an error toast showing the validation message. Successful imports create the tube, show a success toast, and navigate to the new tube.
+
 ## SPICE Model Generation
 
 ### Subcircuit Generation

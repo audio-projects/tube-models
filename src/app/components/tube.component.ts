@@ -19,6 +19,7 @@ import { DerkPentodeModelParametersComponent } from './derk-pentode-model-parame
 import { File as TubeFile, Series } from '../files';
 import { parseUtdFile } from '../services/file-parser-service';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
+import { parseImportedTube } from '../services/tube-import';
 import { validateTubeForSave } from '../services/tube-validation';
 import { FormsModule } from '@angular/forms';
 import { LoggerService } from '../services/logger.service';
@@ -54,6 +55,8 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
     isCalculatingDerkEParameters = false;
     // track the collapsible electrical specifications section
     isElectricalSpecsExpanded = false;
+    // track json import state
+    isImportingTube = false;
     // track serial import state
     isSerialImporting = false;
     // track serial import progress text
@@ -397,6 +400,105 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             URL.revokeObjectURL(url);
 
             this.toastService.success(`Tube "${this.tube.name}" exported successfully!`, 'Export Complete');
+        }
+    }
+
+    // check if the current user can import a tube json backup
+    canImportJson(): boolean {
+        // require an authenticated user
+        return this.authService.isAuthenticated();
+    }
+
+    onJsonFileSelected(event: Event) {
+        // read the selected json file
+        const target = event.target as HTMLInputElement;
+        // keep the first selected file
+        const file = target.files?.[0];
+        // clear the input so the same file can be selected again
+        target.value = '';
+        // stop when no file was selected
+        if (!file)
+            return;
+        // import the selected file as a new tube
+        void this.importTubeJson(file);
+    }
+
+    async importTubeJson(file: File) {
+        // require an authenticated user and uid
+        const currentUser = this.authService.getCurrentUser();
+        // stop when sign-in is missing
+        if (!this.authService.isAuthenticated() || !currentUser) {
+            this.toastService.error('You must be signed in to import tubes.');
+            return;
+        }
+        // mark the import as running
+        this.isImportingTube = true;
+        this.cdr.markForCheck();
+        let content = '';
+        try {
+            // read the selected file as text
+            content = await file.text();
+        }
+        catch (error) {
+            // log and report read failures
+            console.error('Error reading JSON file:', error);
+            // clear the running import state
+            this.isImportingTube = false;
+            this.cdr.markForCheck();
+            // notify the user
+            this.toastService.error('Unable to read the selected JSON file.');
+            return;
+        }
+        // parse, sanitize, and validate the imported tube
+        const result = parseImportedTube(content, currentUser.uid);
+        // stop when the imported json is invalid
+        if (!result.tube) {
+            // clear the running import state
+            this.isImportingTube = false;
+            this.cdr.markForCheck();
+            // notify the user with the validation message
+            this.toastService.error(result.error ?? 'Invalid tube JSON.', 'Import Failed');
+            return;
+        }
+        try {
+            // create a new tube from the sanitized payload
+            this.firebaseTubeService.saveTube(result.tube).subscribe({
+                next: (savedTube: TubeInformation) => {
+                    // adopt the saved tube so route reuse shows it
+                    this.tube = savedTube;
+                    this.tubeId = savedTube.id;
+                    this.isNewTube = false;
+                    this.selectedFileForPlot = null;
+                    this.setDefaultTab(savedTube);
+                    // end the running import state
+                    this.isImportingTube = false;
+                    // notify the user and navigate to the new tube
+                    this.toastService.success(`Tube "${savedTube.name}" imported successfully!`, 'Import Complete');
+                    // track the json import event
+                    this.analyticsService.logTubeUpload('.json', savedTube.type);
+                    this.router.navigate(['/tube', savedTube.id]);
+                    // refresh the view after async save
+                    this.cdr.markForCheck();
+                },
+                error: (error: unknown) => {
+                    // log and report save failures
+                    console.error('Error importing tube:', error);
+                    // clear the running import state
+                    this.isImportingTube = false;
+                    this.cdr.markForCheck();
+                    // notify the user
+                    this.toastService.error('Error importing tube. Please try again.');
+                }
+            });
+        }
+        catch (error) {
+            // handle synchronous errors thrown by the save service
+            console.error('Error importing tube:', error);
+            // clear the running import state
+            this.isImportingTube = false;
+            this.cdr.markForCheck();
+            // notify the user
+            this.toastService.error('Error importing tube. Please try again.');
         }
     }
 
