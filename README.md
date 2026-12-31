@@ -484,6 +484,14 @@ Automated SPICE-compatible model creation:
 - **Simulation Ready**: Direct integration with SPICE simulators
 - **Documentation**: Automatic generation of model comments and metadata
 
+### Circuit Generation
+Characteristic test circuits can be exported for a selected model when the file's measurement type matches the model's circuit topology:
+
+- **Norman Koren Triode Model**: `IP_VA_VG_VH` (triode plate characteristics) and `IPIS_VAVS_VG_VH` (pentode connected as a triode with plate and screen tied)
+- **Norman Koren Pentode Model, Derk Pentode Model, Derk E Pentode Model**: `IPIS_VA_VG_VS_VH` (pentode plate characteristics with constant screen voltage)
+
+The Circuit button is shown only for supported model/measurement combinations. Before building a deck, circuit generation validates that the model definition, at least one finite positive plate voltage, finite grid voltage constants with the file's grid offset, and the pentode screen voltage are present. When no positive grid spacing exists, the sweep falls back to a 0.5 V step instead of writing an infinite value. Invalid data is reported through an error toast and no circuit file is downloaded; malformed decks are never produced. The generated deck includes grid bias and sense resistors, a screen supply for pentodes, and ngspice/LTspice usage notes.
+
 ### Model Validation
 Built-in verification of generated models:
 - **Parameter Bounds Checking**: Ensures physically realistic values

@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TubePlotComponent } from './tube-plot.component';
 import { CircuitService } from '../services/circuit.service';
 import { ModelService } from '../services/model.service';
+import { ToastService } from '../services/toast.service';
 import { TubeInformation } from './tube-information';
 import { File as TubeFile, Series, Point } from '../files';
 import { ChangeDetectorRef, DebugElement } from '@angular/core';
@@ -11,7 +12,8 @@ import { Chart } from 'chart.js';
 describe('TubePlotComponent', () => {
     let component: TubePlotComponent;
     let fixture: ComponentFixture<TubePlotComponent>;
-    let circuitService: jasmine.SpyObj<CircuitService>;
+    let circuitService: CircuitService;
+    let toastService: jasmine.SpyObj<ToastService>;
     let compiled: DebugElement;
 
     const mockPoint: Point = {
@@ -57,10 +59,7 @@ describe('TubePlotComponent', () => {
     };
 
     beforeEach(async () => {
-        const circuitServiceSpy = jasmine.createSpyObj('CircuitService', [
-            'generateTriodePlateCharacteristicsCircuit',
-            'generatePentodePlateCharacteristicsCircuit'
-        ]);
+        toastService = jasmine.createSpyObj<ToastService>('ToastService', ['error', 'success']);
         const modelServiceSpy = jasmine.createSpyObj('ModelService', [
             'getTriodeModel',
             'getTriodeModelDefinition',
@@ -75,17 +74,18 @@ describe('TubePlotComponent', () => {
         await TestBed.configureTestingModule({
             imports: [TubePlotComponent],
             providers: [
-                { provide: CircuitService, useValue: circuitServiceSpy },
+                CircuitService,
+                { provide: ToastService, useValue: toastService },
                 { provide: ModelService, useValue: modelServiceSpy }
             ]
         }).compileComponents();
 
-        circuitService = TestBed.inject(CircuitService) as jasmine.SpyObj<CircuitService>;
+        circuitService = TestBed.inject(CircuitService);
         fixture = TestBed.createComponent(TubePlotComponent);
         component = fixture.componentInstance;
         compiled = fixture.debugElement;
 
-        // Mock Chart.js to avoid canvas rendering issues in tests
+        // mock Chart.js to avoid canvas rendering issues in tests
         spyOn(Chart.prototype, 'destroy').and.stub();
     });
 
@@ -518,6 +518,69 @@ describe('TubePlotComponent', () => {
             // assert
             expect(result).toBe(false);
         });
+
+        it('should match CircuitService support for every model and measurement type', () => {
+            // arrange
+            const measurementTypes = [
+                'IP_VA_VG_VH',
+                'IP_VG_VA_VH',
+                'IPIS_VA_VG_VS_VH',
+                'IPIS_VG_VA_VS_VH',
+                'IPIS_VS_VG_VA_VH',
+                'IPIS_VG_VS_VA_VH',
+                'IPIS_VA_VS_VG_VH',
+                'IPIS_VG_VAVS_VH',
+                'IPIS_VAVS_VG_VH',
+                'UNKNOWN'
+            ];
+            const supportedByModel: Record<string, string[]> = {
+                'norman-koren-triode': ['IP_VA_VG_VH', 'IPIS_VAVS_VG_VH'],
+                'norman-koren-pentode': ['IPIS_VA_VG_VS_VH'],
+                'derk-pentode': ['IPIS_VA_VG_VS_VH'],
+                'derke-pentode': ['IPIS_VA_VG_VS_VH']
+            };
+            const results: { modelKey: string; measurementType: string; componentResult: boolean; serviceResult: boolean; expected: boolean }[] = [];
+            // act
+            for (const [modelKey, supported] of Object.entries(supportedByModel)) {
+                for (const measurementType of measurementTypes) {
+                    component.tube = mockTube;
+                    component.file = { ...mockFile, measurementType };
+                    component.selectedModel = modelKey;
+                    results.push({
+                        modelKey,
+                        measurementType,
+                        componentResult: component.canGenerateCircuit(),
+                        serviceResult: circuitService.canGenerateCircuit(modelKey, component.file),
+                        expected: supported.includes(measurementType)
+                    });
+                }
+            }
+            // assert
+            for (const result of results) {
+                expect(result.componentResult)
+                    .withContext(`component ${result.modelKey} with ${result.measurementType}`)
+                    .toBe(result.expected);
+                expect(result.serviceResult)
+                    .withContext(`service ${result.modelKey} with ${result.measurementType}`)
+                    .toBe(result.expected);
+            }
+        });
+
+        it('should return false for triode model when measurement is IPIS_VA_VG_VS_VH', () => {
+            // arrange
+            component.tube = mockTube;
+            component.file = {
+                ...mockFile,
+                measurementType: 'IPIS_VA_VG_VS_VH'
+            };
+            component.selectedModel = 'norman-koren-triode';
+
+            // act
+            const result = component.canGenerateCircuit();
+
+            // assert
+            expect(result).toBe(false);
+        });
     });
 
     describe('downloadCircuit', () => {
@@ -532,7 +595,7 @@ describe('TubePlotComponent', () => {
 
         it('should call circuitService for triode model', () => {
             // arrange
-            circuitService.generateTriodePlateCharacteristicsCircuit.and.returnValue('* Circuit content\n');
+            spyOn(circuitService, 'generateTriodePlateCharacteristicsCircuit').and.returnValue('* Circuit content\n');
             spyOn(window.URL, 'createObjectURL').and.returnValue('blob:test');
             spyOn(window.URL, 'revokeObjectURL');
             spyOn(document, 'createElement').and.returnValue({
@@ -548,20 +611,81 @@ describe('TubePlotComponent', () => {
             expect(circuitService.generateTriodePlateCharacteristicsCircuit).toHaveBeenCalled();
         });
 
+        it('should call pentode circuit generation for each pentode model', () => {
+            // arrange
+            component.file = {
+                ...mockFile,
+                measurementType: 'IPIS_VA_VG_VS_VH'
+            };
+            const generatePentodeSpy = spyOn(circuitService, 'generatePentodePlateCharacteristicsCircuit').and.returnValue('* Circuit content\n');
+            spyOn(window.URL, 'createObjectURL').and.returnValue('blob:test');
+            spyOn(window.URL, 'revokeObjectURL');
+            spyOn(document, 'createElement').and.returnValue({
+                click: jasmine.createSpy('click'),
+                href: '',
+                download: ''
+            } as unknown as HTMLAnchorElement);
+            const modelKeys = ['norman-koren-pentode', 'derk-pentode', 'derke-pentode'];
+            // act
+            for (const modelKey of modelKeys) {
+                component.selectedModel = modelKey;
+                component.downloadCircuit();
+            }
+            // assert
+            expect(generatePentodeSpy).toHaveBeenCalledTimes(modelKeys.length);
+        });
+
+        it('should show toast error and not download when circuit generation fails', () => {
+            // arrange
+            const errorMessage = '* Error: File "ECC83.utd" cannot be used for circuit generation: missing or non-finite grid voltage constants';
+            spyOn(circuitService, 'generateTriodePlateCharacteristicsCircuit').and.returnValue(errorMessage);
+            spyOn(window.URL, 'createObjectURL');
+            spyOn(window, 'alert');
+
+            // act
+            component.downloadCircuit();
+
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('File "ECC83.utd" cannot be used for circuit generation: missing or non-finite grid voltage constants', 'Circuit Generation Failed');
+            expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+            expect(window.alert).not.toHaveBeenCalled();
+        });
+
+        it('should show toast error and not download when pentode circuit generation fails', () => {
+            // arrange
+            component.file = {
+                ...mockFile,
+                measurementType: 'IPIS_VA_VG_VS_VH'
+            };
+            component.selectedModel = 'norman-koren-pentode';
+            const errorMessage = '* Error: File "ECC83.utd" cannot be used for circuit generation: missing or non-finite screen voltage';
+            spyOn(circuitService, 'generatePentodePlateCharacteristicsCircuit').and.returnValue(errorMessage);
+            spyOn(window.URL, 'createObjectURL');
+
+            // act
+            component.downloadCircuit();
+
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('File "ECC83.utd" cannot be used for circuit generation: missing or non-finite screen voltage', 'Circuit Generation Failed');
+            expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+        });
+
         it('should not throw when tube is null', () => {
             // arrange
             component.tube = null;
-
-            // act & assert
-            expect(() => component.downloadCircuit()).not.toThrow();
+            // act
+            const download = () => component.downloadCircuit();
+            // assert
+            expect(download).not.toThrow();
         });
 
         it('should not throw when file is null', () => {
             // arrange
             component.file = null;
-
-            // act & assert
-            expect(() => component.downloadCircuit()).not.toThrow();
+            // act
+            const download = () => component.downloadCircuit();
+            // assert
+            expect(download).not.toThrow();
         });
     });
 
@@ -693,6 +817,27 @@ describe('TubePlotComponent', () => {
             expect(button).toBeTruthy();
         });
 
+        it('should not display circuit download button when model does not support measurement type', () => {
+            // arrange
+            fixture.componentRef.setInput('file', {
+                ...mockFile,
+                measurementType: 'IPIS_VA_VG_VS_VH'
+            });
+            fixture.componentRef.setInput('tube', mockTube);
+            component.selectedModel = 'norman-koren-triode';
+            component.availableModels = [
+                { key: 'norman-koren-triode', name: 'Norman Koren Triode Model' }
+            ];
+
+            // act
+            fixture.changeDetectorRef.markForCheck();
+            fixture.detectChanges();
+
+            // assert
+            const button = compiled.query(By.css('button[title="Download SPICE circuit file"]'));
+            expect(button).toBeFalsy();
+        });
+
         it('should display RMSE when modelRmse is not null', () => {
             // arrange
             fixture.componentRef.setInput('file', mockFile);
@@ -763,7 +908,7 @@ describe('TubePlotComponent', () => {
                 }
             });
 
-            // assert - chart creation should still be called but might not render
+            // assert
             expect(component['createChart']).toHaveBeenCalled();
         });
 
