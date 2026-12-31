@@ -137,7 +137,7 @@ describe('FirebaseTubeService', () => {
             // act
             const save = () => service.saveTube(tubeData);
             // assert
-            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+            expect(save).toThrowError('Datasheet URL must use https://.');
         });
 
         it('should throw error when datasheet url is a data url', () => {
@@ -155,7 +155,7 @@ describe('FirebaseTubeService', () => {
             // act
             const save = () => service.saveTube(tubeData);
             // assert
-            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+            expect(save).toThrowError('Datasheet URL must use https://.');
         });
 
         it('should throw error when datasheet url is relative', () => {
@@ -173,7 +173,66 @@ describe('FirebaseTubeService', () => {
             // act
             const save = () => service.saveTube(tubeData);
             // assert
-            expect(save).toThrowError('Datasheet URL must use http:// or https://.');
+            expect(save).toThrowError('Datasheet URL must use https://.');
+        });
+
+        it('should throw error when datasheet url uses http', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData: Omit<TubeInformation, 'id'> = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: [],
+                datasheetUrl: 'http://example.com/datasheet.pdf'
+            };
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Datasheet URL must use https://.');
+        });
+
+        it('should throw error when tube files exceed the limit', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData: Omit<TubeInformation, 'id'> = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: Array.from({ length: 21 }, (_, index) => ({
+                    name: `file-${index}.utd`,
+                    measurementType: 'UNKNOWN',
+                    measurementTypeLabel: 'Unknown',
+                    egOffset: 0,
+                    series: []
+                }))
+            };
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Tube can have at most 20 files.');
+        });
+
+        it('should throw error when an electrical specification is not a number', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tubeData = {
+                name: 'ECC83',
+                manufacturer: 'Test',
+                comments: '',
+                type: 'Triode',
+                lastUpdatedOn: '2025-12-06',
+                files: [],
+                maximumPlateVoltage: '300'
+            } as unknown as Omit<TubeInformation, 'id'>;
+            // act
+            const save = () => service.saveTube(tubeData);
+            // assert
+            expect(save).toThrowError('Invalid numeric value for maximumPlateVoltage.');
         });
     });
 
@@ -201,7 +260,7 @@ describe('FirebaseTubeService', () => {
             // act
             const update = () => service.updateTube(tube);
             // assert
-            expect(update).toThrowError('Datasheet URL must use http:// or https://.');
+            expect(update).toThrowError('Datasheet URL must use https://.');
         });
 
         it('should throw error when datasheet url is relative', () => {
@@ -211,7 +270,26 @@ describe('FirebaseTubeService', () => {
             // act
             const update = () => service.updateTube(tube);
             // assert
-            expect(update).toThrowError('Datasheet URL must use http:// or https://.');
+            expect(update).toThrowError('Datasheet URL must use https://.');
+        });
+
+        it('should throw error when tube files exceed the limit', () => {
+            // arrange
+            Object.defineProperty(authSpy, 'currentUser', { value: mockUser, writable: true });
+            const tube: TubeInformation = {
+                ...mockTube,
+                files: Array.from({ length: 21 }, (_, index) => ({
+                    name: `file-${index}.utd`,
+                    measurementType: 'UNKNOWN',
+                    measurementTypeLabel: 'Unknown',
+                    egOffset: 0,
+                    series: []
+                }))
+            };
+            // act
+            const update = () => service.updateTube(tube);
+            // assert
+            expect(update).toThrowError('Tube can have at most 20 files.');
         });
     });
 

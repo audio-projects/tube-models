@@ -527,7 +527,7 @@ describe('TubeComponent', () => {
             // act
             component.saveTube();
             // assert
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
             expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
         });
 
@@ -537,7 +537,7 @@ describe('TubeComponent', () => {
             // act
             component.saveTube();
             // assert
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
             expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
         });
 
@@ -547,7 +547,7 @@ describe('TubeComponent', () => {
             // act
             component.saveTube();
             // assert
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
             expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
         });
 
@@ -582,7 +582,43 @@ describe('TubeComponent', () => {
             // act
             component.saveTube();
             // assert
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should reject an http datasheet url when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, datasheetUrl: 'http://example.com/datasheet.pdf' };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should reject a tube with an invalid electrical specification when saving', () => {
+            // arrange
+            component.tube = { ...mockTube, maximumPlateVoltage: '300' as unknown as number };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Invalid numeric value for maximumPlateVoltage.');
+            expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
+        });
+
+        it('should reject a tube with too many files when saving', () => {
+            // arrange
+            component.tube = {
+                ...mockTube,
+                files: Array.from({ length: 21 }, (_, index) => ({
+                    ...mockTubeFile,
+                    name: `file-${index}.utd`
+                }))
+            };
+            // act
+            component.saveTube();
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Tube can have at most 20 files.');
             expect(firebaseTubeService.updateTube).not.toHaveBeenCalled();
         });
 
@@ -1333,14 +1369,15 @@ describe('TubeComponent', () => {
             expect(toastService.error).not.toHaveBeenCalled();
         });
 
-        it('should open valid http datasheet url with noopener and noreferrer', () => {
+        it('should reject an http datasheet url when opening', () => {
             // arrange
             component.tube = { ...mockTube, datasheetUrl: 'http://example.com/datasheet' };
             spyOn(window, 'open');
             // act
             component.openDatasheetUrl();
             // assert
-            expect(window.open).toHaveBeenCalledWith('http://example.com/datasheet', '_blank', 'noopener,noreferrer');
+            expect(window.open).not.toHaveBeenCalled();
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
         });
 
         it('should reject a javascript datasheet url when opening', () => {
@@ -1351,7 +1388,7 @@ describe('TubeComponent', () => {
             component.openDatasheetUrl();
             // assert
             expect(window.open).not.toHaveBeenCalled();
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
         });
 
         it('should reject a data datasheet url when opening', () => {
@@ -1362,7 +1399,7 @@ describe('TubeComponent', () => {
             component.openDatasheetUrl();
             // assert
             expect(window.open).not.toHaveBeenCalled();
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
         });
 
         it('should reject a relative datasheet url when opening', () => {
@@ -1373,7 +1410,7 @@ describe('TubeComponent', () => {
             component.openDatasheetUrl();
             // assert
             expect(window.open).not.toHaveBeenCalled();
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
         });
 
         it('should reject a malformed datasheet url when opening', () => {
@@ -1384,7 +1421,7 @@ describe('TubeComponent', () => {
             component.openDatasheetUrl();
             // assert
             expect(window.open).not.toHaveBeenCalled();
-            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use http:// or https://.');
+            expect(toastService.error).toHaveBeenCalledWith('Datasheet URL must use https://.');
         });
 
         it('should trim a valid datasheet url before opening', () => {

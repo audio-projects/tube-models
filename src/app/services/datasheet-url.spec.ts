@@ -8,11 +8,11 @@ describe('datasheet-url / getSafeDatasheetUrl', () => {
         expect(result).toBe('https://example.com/datasheets/ecc83.pdf');
     });
 
-    it('should accept http urls', () => {
+    it('should reject http urls', () => {
         // act
         const result = getSafeDatasheetUrl('http://example.com/datasheets/ecc83.pdf');
         // assert
-        expect(result).toBe('http://example.com/datasheets/ecc83.pdf');
+        expect(result).toBeNull();
     });
 
     it('should trim surrounding whitespace from valid urls', () => {
@@ -57,6 +57,27 @@ describe('datasheet-url / getSafeDatasheetUrl', () => {
     it('should reject malformed urls', () => {
         // act
         const result = getSafeDatasheetUrl('http://');
+        // assert
+        expect(result).toBeNull();
+    });
+
+    it('should reject urls with an uppercase scheme', () => {
+        // act
+        const result = getSafeDatasheetUrl('HTTPS://example.com/datasheet.pdf');
+        // assert
+        expect(result).toBeNull();
+    });
+
+    it('should reject urls with an internal space', () => {
+        // act
+        const result = getSafeDatasheetUrl('https://example.com/ecc83 datasheet.pdf');
+        // assert
+        expect(result).toBeNull();
+    });
+
+    it('should reject urls missing the double slash', () => {
+        // act
+        const result = getSafeDatasheetUrl('https:example.com/datasheet.pdf');
         // assert
         expect(result).toBeNull();
     });
