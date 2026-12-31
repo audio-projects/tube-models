@@ -515,6 +515,9 @@ Built-in verification of generated models:
 - **Precision Arithmetic**: fraction.js for exact fractional calculations
 - **Memory Efficiency**: Optimized algorithms for large measurement datasets
 
+### Debug Logging
+Application debug logging is disabled by default and can be enabled with the persisted `logging.debug` setting (`tube_models_logging.debug` in browser local storage). Real errors always log through `console.error`. See [docs/logging.md](docs/logging.md) for details.
+
 ### Performance Characteristics
 - **Optimization Speed**: Typically converges within 100-500 iterations depending on model complexity and data quality
 - **Data Capacity**: Handles measurement files with thousands of data points from comprehensive uTracer sweeps

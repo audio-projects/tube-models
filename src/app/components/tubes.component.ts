@@ -18,11 +18,12 @@ import { TubeInformation } from './tube-information';
 export class TubesComponent implements OnInit, OnDestroy {
     tubes: TubeInformation[] = [];
 
-    // Filter properties
+    // filter tubes by search term and selected fields
     searchTerm = '';
     selectedType = '';
     selectedManufacturer = '';
-    selectedOwnership = ''; // Ownership filter: '', 'mine', 'others'
+    // filter tubes by ownership
+    selectedOwnership = '';
     filteredTubes: TubeInformation[] = [];
 
     private tubesSubscription?: Subscription;
@@ -42,7 +43,7 @@ export class TubesComponent implements OnInit, OnDestroy {
     }
 
     ngOnInit() {
-        // Subscribe to tubes data changes from Firebase
+        // subscribe to tubes data changes from Firebase
         this.tubesSubscription = this.firebaseTubeService.getTubes().subscribe({
             next: (tubes: TubeInformation[]) => {
                 this.tubes = tubes;
@@ -63,8 +64,7 @@ export class TubesComponent implements OnInit, OnDestroy {
     }
 
     refreshTubes() {
-        console.log('Refreshing tubes from Firebase...');
-        // Re-subscribe to get fresh data from Firebase
+        // re-subscribe to get fresh data from Firebase
         if (this.tubesSubscription) {
             this.tubesSubscription.unsubscribe();
         }
@@ -74,7 +74,6 @@ export class TubesComponent implements OnInit, OnDestroy {
                 this.tubes = tubes;
                 this.filterTubes();
                 this.cdr.markForCheck();
-                console.log('Tubes refreshed successfully', tubes.length);
                 this.toastService.success(`Loaded ${tubes.length} tubes from database`);
             },
             error: (error: unknown) => {
@@ -111,7 +110,7 @@ export class TubesComponent implements OnInit, OnDestroy {
             const matchesType = !this.selectedType || tube.type === this.selectedType;
             const matchesManufacturer = !this.selectedManufacturer || tube.manufacturer === this.selectedManufacturer;
 
-            // Ownership filter - only apply if user is authenticated
+            // ownership filter - only apply if user is authenticated
             let matchesOwnership = true;
             if (this.authService.isAuthenticated() && this.selectedOwnership) {
                 const currentUserUid = this.authService.getCurrentUser()?.uid;
@@ -163,7 +162,7 @@ export class TubesComponent implements OnInit, OnDestroy {
     }
 
     confirmDelete(tube: TubeInformation) {
-        // Check if user is authenticated for delete operations
+        // check if user is authenticated for delete operations
         if (!this.authService.isAuthenticated()) {
             this.toastService.error('You must be signed in to delete tubes.');
             return;
@@ -180,19 +179,17 @@ export class TubesComponent implements OnInit, OnDestroy {
     }
 
     private deleteTube(tube: TubeInformation) {
-        // Check if user owns the tube
+        // check if user owns the tube
         if (!this.isMyTube(tube)) {
             this.toastService.error('You can only delete tubes that you created.');
             return;
         }
 
-        console.log(`Delete requested for tube: ${tube.name}`);
         this.firebaseTubeService.deleteTube(tube).subscribe({
             next: (success: boolean) => {
                 if (success) {
-                    console.log(`Tube "${tube.name}" deleted successfully`);
                     this.toastService.success(`Tube "${tube.name}" deleted successfully!`);
-                    // The tubes list will automatically update via the subscription
+                    // rely on the subscription to update the tubes list
                 }
                 else {
                     this.toastService.error('Failed to delete tube. Please try again.');

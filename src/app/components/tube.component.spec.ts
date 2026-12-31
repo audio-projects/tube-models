@@ -8,6 +8,7 @@ import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { AuthService } from '../services/auth.service';
 import { AnalyticsService } from '../services/analytics.service';
 import { ModelService } from '../services/model.service';
+import { LoggerService } from '../services/logger.service';
 import { ToastService } from '../services/toast.service';
 import { UTracerService } from '../services/utracer.service';
 import { SerialPort } from '../services/serial.types';
@@ -23,6 +24,7 @@ describe('TubeComponent', () => {
     let authService: jasmine.SpyObj<AuthService>;
     let analyticsService: jasmine.SpyObj<AnalyticsService>;
     let modelService: jasmine.SpyObj<ModelService>;
+    let loggerService: jasmine.SpyObj<LoggerService>;
     let toastService: jasmine.SpyObj<ToastService>;
     let router: jasmine.SpyObj<Router>;
     let route: ActivatedRoute;
@@ -91,6 +93,7 @@ describe('TubeComponent', () => {
             'getDerkEModel',
             'getDerkEModelDefinition'
         ]);
+        const loggerServiceSpy = jasmine.createSpyObj('LoggerService', ['debug']);
         const toastServiceSpy = jasmine.createSpyObj('ToastService', [
             'success',
             'error',
@@ -115,6 +118,7 @@ describe('TubeComponent', () => {
                 { provide: AuthService, useValue: authServiceSpy },
                 { provide: AnalyticsService, useValue: analyticsServiceSpy },
                 { provide: ModelService, useValue: modelServiceSpy },
+                { provide: LoggerService, useValue: loggerServiceSpy },
                 { provide: ToastService, useValue: toastServiceSpy },
                 { provide: Router, useValue: routerSpy },
                 { provide: ActivatedRoute, useValue: mockActivatedRoute }
@@ -125,6 +129,7 @@ describe('TubeComponent', () => {
         authService = TestBed.inject(AuthService) as jasmine.SpyObj<AuthService>;
         analyticsService = TestBed.inject(AnalyticsService) as jasmine.SpyObj<AnalyticsService>;
         modelService = TestBed.inject(ModelService) as jasmine.SpyObj<ModelService>;
+        loggerService = TestBed.inject(LoggerService) as jasmine.SpyObj<LoggerService>;
         toastService = TestBed.inject(ToastService) as jasmine.SpyObj<ToastService>;
         router = TestBed.inject(Router) as jasmine.SpyObj<Router>;
         route = TestBed.inject(ActivatedRoute);
@@ -341,6 +346,76 @@ describe('TubeComponent', () => {
         });
     });
 
+    describe('worker logging', () => {
+        it('should route triode worker log messages through the logger', () => {
+            // arrange
+            component.tube = { ...mockTube, files: [mockTubeFile] };
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+            component.calculateTriodeModelParameters();
+            // act
+            worker.onmessage?.({ data: { type: 'log', text: 'Optimizing triode' } } as MessageEvent);
+            // assert
+            expect(loggerService.debug).toHaveBeenCalledWith('log: Optimizing triode');
+        });
+
+        it('should route pentode worker log messages through the logger', () => {
+            // arrange
+            component.tube = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+            component.calculatePentodeModelParameters();
+            // act
+            worker.onmessage?.({ data: { type: 'log', text: 'Optimizing pentode' } } as MessageEvent);
+            // assert
+            expect(loggerService.debug).toHaveBeenCalledWith('log: Optimizing pentode');
+        });
+
+        it('should route Derk worker log messages through the logger', () => {
+            // arrange
+            component.tube = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+            component.calculateDerkModelParameters();
+            // act
+            worker.onmessage?.({ data: { type: 'log', text: 'Optimizing Derk' } } as MessageEvent);
+            // assert
+            expect(loggerService.debug).toHaveBeenCalledWith('log: Optimizing Derk');
+        });
+
+        it('should route Derk E worker notification messages through the logger', () => {
+            // arrange
+            component.tube = { ...mockTube, type: 'Pentode', files: [mockTubeFile] };
+            const worker = {
+                postMessage: jasmine.createSpy('postMessage'),
+                terminate: jasmine.createSpy('terminate'),
+                onmessage: null as ((event: MessageEvent) => void) | null,
+                onerror: null as ((event: ErrorEvent) => void) | null
+            };
+            spyOn(window, 'Worker').and.returnValue(worker as unknown as Worker);
+            component.calculateDerkEModelParameters();
+            // act
+            worker.onmessage?.({ data: { type: 'notification', text: 'Optimizing Derk E' } } as MessageEvent);
+            // assert
+            expect(loggerService.debug).toHaveBeenCalledWith('notification: Optimizing Derk E');
+        });
+    });
+
     describe('ngOnInit', () => {
         it('should load existing tube when tubeId is provided', () => {
             // arrange
@@ -429,14 +504,12 @@ describe('TubeComponent', () => {
             component.tube = { ...mockTube, id: '' };
             const savedTube = { ...mockTube, id: 'newId' };
             firebaseTubeService.saveTube.and.returnValue(of(savedTube));
-            spyOn(console, 'log');
 
             // act
             component.saveTube();
 
             // assert
             expect(firebaseTubeService.saveTube).toHaveBeenCalled();
-            expect(console.log).toHaveBeenCalledWith('Tube saved successfully:', savedTube);
             expect(toastService.success).toHaveBeenCalledWith('Tube "ECC83" created successfully!');
             expect(analyticsService.logTubeSave).toHaveBeenCalledWith('newId', false);
             expect(router.navigate).toHaveBeenCalledWith(['/tube', 'newId']);
@@ -447,14 +520,12 @@ describe('TubeComponent', () => {
             component.isNewTube = false;
             const updatedTube = { ...mockTube };
             firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
-            spyOn(console, 'log');
 
             // act
             component.saveTube();
 
             // assert
             expect(firebaseTubeService.updateTube).toHaveBeenCalledWith(mockTube);
-            expect(console.log).toHaveBeenCalledWith('Tube updated successfully:', updatedTube);
             expect(toastService.success).toHaveBeenCalledWith('Tube "ECC83" updated successfully!');
             expect(analyticsService.logTubeSave).toHaveBeenCalledWith('tube1', true);
         });
@@ -513,7 +584,6 @@ describe('TubeComponent', () => {
             component.tube = { ...mockTube, datasheetUrl };
             const updatedTube = { ...mockTube, datasheetUrl };
             firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
-            spyOn(console, 'log');
             // act
             component.saveTube();
             // assert
@@ -556,7 +626,6 @@ describe('TubeComponent', () => {
             component.tube = { ...mockTube, datasheetUrl: '   ' };
             const updatedTube = { ...mockTube, datasheetUrl: '' };
             firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
-            spyOn(console, 'log');
             // act
             component.saveTube();
             // assert
@@ -569,7 +638,6 @@ describe('TubeComponent', () => {
             component.tube = { ...mockTube, datasheetUrl: `  ${trimmedDatasheetUrl}  ` };
             const updatedTube = { ...mockTube, datasheetUrl: trimmedDatasheetUrl };
             firebaseTubeService.updateTube.and.returnValue(of(updatedTube));
-            spyOn(console, 'log');
             // act
             component.saveTube();
             // assert
@@ -681,7 +749,6 @@ describe('TubeComponent', () => {
             toastService.confirm.and.callFake((message: string, onConfirm: () => void) => {
                 confirmCallback = onConfirm;
             });
-            spyOn(console, 'log');
 
             // act
             component.deleteTube();
@@ -691,7 +758,6 @@ describe('TubeComponent', () => {
 
             // assert
             expect(toastService.confirm).toHaveBeenCalled();
-            expect(console.log).toHaveBeenCalledWith('Tube "ECC83" deleted successfully');
             expect(toastService.success).toHaveBeenCalledWith('Tube "ECC83" deleted successfully!');
             expect(router.navigate).toHaveBeenCalledWith(['/tube']);
         });
@@ -1209,14 +1275,9 @@ describe('TubeComponent', () => {
 
     describe('viewFileData', () => {
         it('should display file information', () => {
-            // arrange
-            spyOn(console, 'log');
-
             // act
             component.viewFileData(mockTubeFile);
-
             // assert
-            expect(console.log).toHaveBeenCalled();
             expect(toastService.info).toHaveBeenCalledWith(
                 jasmine.stringContaining('test.utd'),
                 'File Information'

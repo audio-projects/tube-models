@@ -202,13 +202,11 @@ describe('TubesComponent', () => {
         it('should refresh tubes from Firebase', () => {
             // arrange
             firebaseTubeService.getTubes.and.returnValue(of(mockTubes));
-            spyOn(console, 'log');
 
             // act
             component.refreshTubes();
 
             // assert
-            expect(console.log).toHaveBeenCalledWith('Refreshing tubes from Firebase...');
             expect(firebaseTubeService.getTubes).toHaveBeenCalled();
             expect(component.tubes).toEqual(mockTubes);
             expect(toastService.success).toHaveBeenCalledWith('Loaded 4 tubes from database');
@@ -286,7 +284,8 @@ describe('TubesComponent', () => {
             // arrange
             authService.isAuthenticated.and.returnValue(true);
             authService.getCurrentUser.and.returnValue(mockUser);
-            const tube = mockTubes[0]; // owner: 'user123'
+            // use the tube owned by user123
+            const tube = mockTubes[0];
 
             // act
             const result = component.isMyTube(tube);
@@ -299,7 +298,8 @@ describe('TubesComponent', () => {
             // arrange
             authService.isAuthenticated.and.returnValue(true);
             authService.getCurrentUser.and.returnValue(mockUser);
-            const tube = mockTubes[1]; // owner: 'user456'
+            // use the tube owned by user456
+            const tube = mockTubes[1];
 
             // act
             const result = component.isMyTube(tube);
@@ -664,15 +664,14 @@ describe('TubesComponent', () => {
             authService.isAuthenticated.and.returnValue(true);
             authService.getCurrentUser.and.returnValue(mockUser);
             firebaseTubeService.deleteTube.and.returnValue(of(true));
-            const tube = mockTubes[0]; // owner: 'user123'
-            spyOn(console, 'log');
+            // use the tube owned by user123
+            const tube = mockTubes[0];
 
             // act
             component['deleteTube'](tube);
 
             // assert
             expect(firebaseTubeService.deleteTube).toHaveBeenCalledWith(tube);
-            expect(console.log).toHaveBeenCalledWith('Tube "ECC83" deleted successfully');
             expect(toastService.success).toHaveBeenCalledWith('Tube "ECC83" deleted successfully!');
         });
 
@@ -680,7 +679,8 @@ describe('TubesComponent', () => {
             // arrange
             authService.isAuthenticated.and.returnValue(true);
             authService.getCurrentUser.and.returnValue(mockUser);
-            const tube = mockTubes[1]; // owner: 'user456'
+            // use the tube owned by user456
+            const tube = mockTubes[1];
 
             // act
             component['deleteTube'](tube);
@@ -719,21 +719,6 @@ describe('TubesComponent', () => {
             // assert
             expect(console.error).toHaveBeenCalledWith('Error deleting tube:', error);
             expect(toastService.error).toHaveBeenCalledWith('Error deleting tube. Please try again.');
-        });
-
-        it('should log delete request', () => {
-            // arrange
-            authService.isAuthenticated.and.returnValue(true);
-            authService.getCurrentUser.and.returnValue(mockUser);
-            firebaseTubeService.deleteTube.and.returnValue(of(true));
-            const tube = mockTubes[0];
-            spyOn(console, 'log');
-
-            // act
-            component['deleteTube'](tube);
-
-            // assert
-            expect(console.log).toHaveBeenCalledWith('Delete requested for tube: ECC83');
         });
     });
 });
