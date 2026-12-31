@@ -24,6 +24,7 @@
       <div class="btn-group" role="group">
         <a class="btn btn-outline-primary" routerLink="/tube" title="Back to Tubes List"> <i class="bi bi-arrow-left me-1"></i>Back to Tubes </a>
         <button type="button" class="btn btn-outline-secondary" (click)="resetForm()" [disabled]="!tube" title="Reset Changes"><i class="bi bi-arrow-clockwise me-1"></i>Reset</button>
+        <button type="button" class="btn btn-outline-primary" (click)="exportTube()" [disabled]="!tube" title="Export Tube as JSON"><i class="bi bi-filetype-json me-1"></i>Export</button>
         <button type="button" class="btn btn-success" (click)="saveTube()" [disabled]="!tube || !isFormValid() || !canSave()" title="Save Tube"><i class="bi bi-check-lg me-1"></i>Save</button>
         <button type="button" class="btn btn-outline-danger" (click)="deleteTube()" [disabled]="!canDelete()" title="Delete Tube"><i class="bi bi-trash me-1"></i>Delete</button>
       </div>
@@ -375,7 +376,7 @@
           <div>
             <!-- Import Options -->
             <div class="row mb-4">
-              <div class="col-md-6">
+              <div class="col-md-4">
                 <div class="card h-100">
                   <div class="card-body">
                     <h6 class="card-title"><i class="bi bi-upload me-2"></i>Upload from File</h6>
@@ -394,7 +395,7 @@
                   </div>
                 </div>
               </div>
-              <div class="col-md-6">
+              <div class="col-md-4">
                 <div class="card h-100">
                   <div class="card-body">
                     <h6 class="card-title"><i class="bi bi-usb-symbol me-2"></i>Import from uTracer</h6>
@@ -424,6 +425,26 @@
                         <i class="bi bi-stop-fill me-1"></i>Cancel Import
                       </button>
                       <small class="text-muted d-block mt-1">{{ serialImportProgress }}</small>
+                    }
+                  </div>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <div class="card h-100">
+                  <div class="card-body">
+                    <h6 class="card-title"><i class="bi bi-filetype-json me-2"></i>Import JSON Backup</h6>
+                    <p class="card-text text-muted small">Restore an exported tube as a new tube owned by you</p>
+                    <input
+                      type="file"
+                      class="form-control form-control-sm"
+                      id="jsonFile"
+                      accept=".json,application/json"
+                      (change)="onJsonFileSelected($event)"
+                      [disabled]="isImportingTube || !canImportJson()"
+                      aria-label="Select tube JSON backup"
+                    />
+                    @if (!canImportJson()) {
+                      <small class="text-muted d-block mt-1">Sign in to import tubes</small>
                     }
                   </div>
                 </div>

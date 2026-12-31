@@ -74,7 +74,7 @@ These events have call sites in the application today:
 | Event | Parameters | Call site | Purpose |
 | --- | --- | --- | --- |
 | `tube_view` | `tube_id` | `TubeComponent.loadTube` in `src/app/components/tube.component.ts` | Count tube views; `tube_id` is the Firestore document ID |
-| `tube_upload` | `file_type`, `tube_type` | `TubeComponent.uploadFiles` and `TubeComponent.onUTracerFileImported` | Track file uploads and uTracer imports by extension and tube type |
+| `tube_upload` | `file_type`, `tube_type` | `TubeComponent.uploadFiles`, `TubeComponent.onUTracerFileImported`, and `TubeComponent.importTubeJson` | Track file uploads, uTracer imports, and `.json` backup imports by extension/file type and tube type |
 | `parameter_calculation` | `model_type`, `tube_type` | `TubeComponent` model calculation handlers | Track which model type is calculated |
 | `plot_generation` | `plot_type`, `tube_type` | `TubeComponent` plot handler | Track measurement plot types |
 | `tube_save` | `tube_id`, `is_update` | `TubeComponent.saveTube` | Track successful creates and updates |
