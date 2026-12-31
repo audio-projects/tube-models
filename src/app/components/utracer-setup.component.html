@@ -48,14 +48,6 @@
 
             <!-- ADC Data Display -->
             <app-utracer-debug [adcData]="adcData" [details]="true" [alwaysShow]="true"></app-utracer-debug>
-
-            <!-- Auto-Read Toggle -->
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="auto-read-toggle" [(ngModel)]="autoReadEnabled" [disabled]="!adcData || (uTracerReaderService.state !== 'idle' && uTracerReaderService.state !== 'ready')">
-              <label class="form-check-label small" for="auto-read-toggle">
-                Hold voltages for 3 seconds
-              </label>
-            </div>
           </div>
         </div>
 

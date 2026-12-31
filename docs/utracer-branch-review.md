@@ -140,16 +140,14 @@ deadline, and cancel/close the reader on timeout.
 cleanup, resets connection state, warns the user, closes the uTracer dialog so hardware actions
 stop, and supports reconnecting without reloading the page. See [utracer.md](utracer.md).
 
-### 10. Dead UI/state code
+### 10. Dead UI/state code (resolved by #87)
 
-- `state1` in `UTracerComponent` is unused.
-- `measureIa` and `measureIs` are assigned but never used; the measurement always records both
-  currents.
-- `autoReadEnabled` is bound to the "Hold voltages for 3 seconds" checkbox but never read.
-- `UTracerComponent.abortController` is set to `null` in `finally`, so the Abort button is disabled
-  as soon as the operation settles, even if cleanup is still running.
-
-Remove these or finish the features.
+- `state1`, `measureIa`, and `measureIs` were removed; measurement type configurations drive
+  which currents are recorded and plotted.
+- `autoReadEnabled` and the "Hold voltages for 3 seconds" checkbox were removed.
+- `UTracerComponent` keeps its abort controller until cleanup completes, so the Abort button stays
+  enabled while shutdown is running.
+- The setup dialog cancels its scheduled reader initialization on destroy and page unload.
 
 ### 11. Lint and formatting (resolved during this review)
 
@@ -160,9 +158,8 @@ The branch had eight template accessibility lint errors, now fixed as part of th
 - `attr="const_eh"` was changed to `for="const_eh"`;
 - the "uTracer" group label is now a span.
 
-Some adjacent attributes in `utracer.component.html` are missing whitespace
-(`...selectedMeasurementType"(ngModelChange)...` and `...startMeasurement()"[disabled]...`).
-They have compiled so far, but should be cleaned up.
+The adjacent attributes in `utracer.component.html` that were missing whitespace
+(`...selectedMeasurementType"(ngModelChange)...` and `...startMeasurement()"[disabled]...`) were fixed in #107.
 
 ## Hardware and calibration notes
 
@@ -175,7 +172,7 @@ They have compiled so far, but should be cleaned up.
 - The measurement flow automatically turns the heater off after a successful sweep and returns to idle (resolved by #67).
 - `pagehide` and `beforeunload` heater-off shutdown paths are wired in the measurement and setup components (resolved by #67).
 
-## Suggested merge order (P0 items 1–6 addressed; item 7 serial logging gated, dead UI state remains #87)
+## Suggested merge order (P0 items 1–6 addressed; item 7 serial logging gated and dead UI state resolved by #87; item 9 resolved by #73)
 
 1. Keep the suite green (currently 882/882) and add tests for each fix below.
 2. Fix compliance/gain propagation and the sweep off-by-one.
@@ -183,7 +180,7 @@ They have compiled so far, but should be cleaned up.
 4. Add `fileAnalysis` before importing the generated file.
 5. Add reader-service and measurement-loop tests.
 6. Consolidate the reader service and add shutdown/disconnect fail-safes.
-7. Gate serial logging (resolved by #69); remove dead UI state remains #87.
+7. Gate serial logging (resolved by #69); remove dead UI state (resolved by #87).
 8. Verify the production bundle. `utracer.component.scss` compiles to 8.45 kB, so the previous
    8 kB error budget had to be relaxed to 10 kB to let the build pass; trimming the styles or
    keeping a documented exception is preferable. The initial bundle is 1.57 MB against a 1 MB
