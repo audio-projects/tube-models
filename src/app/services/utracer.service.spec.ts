@@ -229,6 +229,20 @@ describe('UTracerService', () => {
             // assert
             expect(current).toBeCloseTo(69.51, 2);
         });
+
+        it('returns zero for raw and calibrated currents when ADC values are zero', () => {
+            // arrange
+            const adc: AdcData = { ...baseAdcData };
+            // act
+            const currents = [
+                service.readPlateCurrent(adc, 0x40),
+                service.readPlateCurrentRaw(adc, 0x40),
+                service.readScreenCurrent(adc, 0x40),
+                service.readScreenCurrentRaw(adc, 0x40)
+            ];
+            // assert
+            expect(currents).toEqual([0, 0, 0, 0]);
+        });
     });
 
     describe('UTracerService.readPowerSupplyVoltage', () => {
@@ -324,6 +338,30 @@ describe('UTracerService', () => {
             const loadedService = TestBed.inject(UTracerService);
             // assert
             expect(loadedService.negativeVoltageGain).toBe(1.05);
+        });
+    });
+
+    describe('UTracerService.hardwareVersion', () => {
+
+        it('updates dependent voltage limits and dividers when changing version', () => {
+            // arrange
+            const expectedVersion = '3p';
+            // act
+            service.hardwareVersion = expectedVersion;
+            const boostedHighVoltage = service.maximumHighVoltage;
+            const boostedPlateDivider = service.plateVoltageDivider;
+            const boostedScreenDivider = service.screenVoltageDivider;
+            service.hardwareVersion = '3';
+            // assert
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.version', expectedVersion);
+            expect(boostedHighVoltage).toBe(400);
+            expect(boostedPlateDivider).toBeCloseTo(plateVoltageDividerV3p, 6);
+            expect(boostedScreenDivider).toBeCloseTo(screenVoltageDividerV3p, 6);
+            expect(service.hardwareVersion).toBe('3');
+            expect(service.maximumHighVoltage).toBe(300);
+            expect(service.plateVoltageDivider).toBeCloseTo(plateVoltageDividerV3, 6);
+            expect(service.screenVoltageDivider).toBeCloseTo(screenVoltageDividerV3, 6);
+            expect(settingsService.set).toHaveBeenCalledWith('utracer.version', '3');
         });
     });
 
@@ -441,6 +479,16 @@ describe('UTracerService', () => {
             expect(result).toEqual([0, 2]);
         });
 
+        it('clamps negative plate voltage to zero', () => {
+            // arrange
+            const positivePowerSupplyVoltage = 0;
+            const plateVoltage = -10;
+            // act
+            const result = service.calculatePlateBytes(positivePowerSupplyVoltage, plateVoltage);
+            // assert
+            expect(result).toEqual([0, 2]);
+        });
+
         it('computes ADC values for max plate voltage with zero power supply voltage - V3', () => {
             // arrange
             const positivePowerSupplyVoltage = 0;
@@ -490,6 +538,16 @@ describe('UTracerService', () => {
             // arrange
             const positivePowerSupplyVoltage = 0;
             const screenVoltage = 0;
+            // act
+            const result = service.calculateScreenBytes(positivePowerSupplyVoltage, screenVoltage);
+            // assert
+            expect(result).toEqual([0, 2]);
+        });
+
+        it('clamps negative screen voltage to zero', () => {
+            // arrange
+            const positivePowerSupplyVoltage = 0;
+            const screenVoltage = -10;
             // act
             const result = service.calculateScreenBytes(positivePowerSupplyVoltage, screenVoltage);
             // assert
@@ -1479,6 +1537,210 @@ describe('UTracerService', () => {
             const promise = service.disconnect();
             // assert
             await expectAsync(promise).toBeRejectedWithError(/Failed to disconnect/);
+            expect(service.isConnected()).toBeTrue();
+        });
+    });
+
+    describe('UTracerService command framing', () => {
+
+        it('frames a start command with compliance and gain settings', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            await service.start(150, 4, 0x03, 0x04);
+            // assert
+            expect(port.writtenText).toBe('000000000096040403');
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+
+        it('frames a heater voltage command using the heater PWM calculation', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            await service.setHeaterVoltage(20, 6.3);
+            // assert
+            expect(port.writtenText).toBe('400000000000000065');
+        });
+
+        it('frames a set command with calculated voltage bytes', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            await service.set(20, 100, 50, -2, 6.3);
+            // assert
+            expect(port.writtenText).toBe('20016100CF00290065');
+        });
+
+        it('frames a measure command and decodes the response with selected averaging', async () => {
+            // arrange
+            const port = new FakeSerialPort('000102030405060708090A0B0C0D0E0F101112');
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const result = await service.measure(20, 4, 100, 50, -2, 6.3);
+            // assert
+            expect(port.writtenText).toBe('10016100CF00290065');
+            expect(result.status).toBe(0);
+            expect(result.plateCurrentValue).toBe(258);
+            expect(result.plateCurrentAverage).toBe(4);
+            expect(result.screenCurrentAverage).toBe(4);
+        });
+
+        it('sends an abort command', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            await service.abort();
+            // assert
+            expect(port.writtenText).toBe('000000000000000000');
+            expect(port.reader.releaseLock).toHaveBeenCalled();
+            expect(port.writer.releaseLock).toHaveBeenCalled();
+        });
+    });
+
+    describe('UTracerService command validation', () => {
+
+        it('rejects a command when no serial port is connected', async () => {
+            // act
+            const promise = service.end();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError('Serial port is not connected');
+        });
+
+        it('rejects commands that are not nine bytes long', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const commandResult = (service as unknown as { sendCommand: (command: Uint8Array) => Promise<void> }).sendCommand(new Uint8Array([0x30, 0x00]));
+            const responseResult = (service as unknown as { sendCommandWithResponse: (command: Uint8Array, averaging: Averaging) => Promise<AdcData> }).sendCommandWithResponse(new Uint8Array([0x50, 0x00]), 0x40);
+            // assert
+            await expectAsync(commandResult).toBeRejectedWithError('uTracer command must be 9 bytes long. Received: 2 bytes.');
+            await expectAsync(responseResult).toBeRejectedWithError('uTracer command must be 9 bytes long. Received: 2 bytes.');
+        });
+
+        it('rejects expired commands and responses before touching the streams', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const commandResult = (service as unknown as { sendCommand: (command: Uint8Array, timeout: number) => Promise<void> }).sendCommand(new Uint8Array([0x30, 0, 0, 0, 0, 0, 0, 0, 0]), 0);
+            const responseResult = (service as unknown as { sendCommandWithResponse: (command: Uint8Array, averaging: Averaging, timeout: number) => Promise<AdcData> }).sendCommandWithResponse(new Uint8Array([0x50, 0, 0, 0, 0, 0, 0, 0, 0]), 0x40, 0);
+            // assert
+            await expectAsync(commandResult).toBeRejectedWithError('uTracer command timeout');
+            await expectAsync(responseResult).toBeRejectedWithError('uTracer command response timeout');
+        });
+
+        it('rejects commands while the serial port is disconnecting', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = port;
+            (service as unknown as { disconnecting: boolean }).disconnecting = true;
+            // act
+            const commandResult = service.end();
+            const responseResult = service.ping();
+            // assert
+            await expectAsync(commandResult).toBeRejectedWithError('Serial port is disconnecting');
+            await expectAsync(responseResult).toBeRejectedWithError('Serial port is disconnecting');
+        });
+
+        it('rejects commands when the serial port streams are unavailable', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            port.readable = { getReader: () => null } as unknown as ReadableStream<Uint8Array>;
+            (service as unknown as { port: SerialPort | null }).port = port;
+            // act
+            const commandResult = service.end();
+            const responseResult = service.ping();
+            // assert
+            await expectAsync(commandResult).toBeRejectedWithError('Serial port streams are not available');
+            await expectAsync(responseResult).toBeRejectedWithError('Serial port streams are not available');
+        });
+    });
+
+    describe('UTracerService connection errors', () => {
+
+        it('rejects connect when Web Serial API is not supported', async () => {
+            // arrange
+            const supportedSpy = spyOn(service, 'isSupported').and.returnValue(false);
+            // act
+            const promise = service.connect();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError('Web Serial API is not supported in this browser');
+            expect(supportedSpy).toHaveBeenCalled();
+            expect(service.isConnected()).toBeFalse();
+        });
+
+        it('rejects a second connect while already connected', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            await service.connect();
+            // act
+            const promise = service.connect();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError('A serial port is already connected. Disconnect first.');
+            expect(service.isConnected()).toBeTrue();
+        });
+
+        it('rejects connect when port selection fails', async () => {
+            // arrange
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.rejectWith(new Error('selection cancelled'));
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const states: boolean[] = [];
+            service.connectionState$.subscribe(state => states.push(state));
+            // act
+            const promise = service.connect();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Failed to connect to serial port: Error: selection cancelled/);
+            expect(service.isConnected()).toBeFalse();
+            expect(states).toEqual([false]);
+        });
+
+        it('rejects connect when opening the port fails', async () => {
+            // arrange
+            const port = new FakeSerialPort();
+            spyOn(port, 'open').and.rejectWith(new Error('open failed'));
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(port);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            const states: boolean[] = [];
+            service.connectionState$.subscribe(state => states.push(state));
+            // act
+            const promise = service.connect();
+            // assert
+            await expectAsync(promise).toBeRejectedWithError(/Failed to connect to serial port: Error: open failed/);
+            expect(service.isConnected()).toBeFalse();
+            expect(states).toEqual([false]);
+        });
+
+        it('resolves disconnect when no serial port is connected', async () => {
+            // act
+            await expectAsync(service.disconnect()).toBeResolved();
+            // assert
+            expect(service.isConnected()).toBeFalse();
+        });
+
+        it('clears a stale disconnected port before reconnecting', async () => {
+            // arrange
+            const stalePort = new FakeSerialPort();
+            (service as unknown as { port: SerialPort | null }).port = stalePort;
+            stalePort.readable = null;
+            const freshPort = new FakeSerialPort();
+            const serial = new FakeSerial();
+            serial.requestPortSpy.and.resolveTo(freshPort);
+            Object.defineProperty(navigator, 'serial', { configurable: true, value: serial });
+            // act
+            await service.connect();
+            // assert
+            expect(stalePort.close).toHaveBeenCalled();
             expect(service.isConnected()).toBeTrue();
         });
     });

@@ -125,6 +125,38 @@ describe('UTracerComponent', () => {
             expect(args[4]).toBe(0x04);
             expect(args[5]).toBe(6.3);
         });
+
+        it('ignores startMeasurement when no config is selected or the reader is busy', async () => {
+            // arrange
+            const startSpy = spyOn(readerService, 'start').and.resolveTo();
+            const reader = readerService as unknown as { _state: string };
+            // act
+            await component.startMeasurement();
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            reader._state = 'ready';
+            await component.startMeasurement();
+            // assert
+            expect(startSpy).not.toHaveBeenCalled();
+            // cleanup
+            reader._state = 'idle';
+        });
+
+        it('warns when shutdown fails after starting a measurement', async () => {
+            // arrange
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            component.constantValues['eh'] = 6.3;
+            spyOn(readerService, 'start').and.resolveTo();
+            spyOn(readerService, 'stop').and.rejectWith(new Error('stop failed'));
+            // act
+            await component.startMeasurement();
+            // assert
+            expect(toastService.warning).toHaveBeenCalledWith('Stopped');
+            expect(component.abortController).toBeNull();
+        });
     });
 
     describe('OnPush progress updates', () => {
@@ -135,12 +167,10 @@ describe('UTracerComponent', () => {
                 _state: string;
                 emitHeaterStatus: (voltage: number, percentage: number) => void;
             };
-
             // act
             reader._state = 'heating';
             reader.emitHeaterStatus(0.63, 6.6667);
             fixture.detectChanges();
-
             // assert
             expect(fixture.nativeElement.querySelector('.heating-progress')).toBeTruthy();
             expect(fixture.nativeElement.textContent).toContain('7% (0.6V)');
@@ -158,11 +188,9 @@ describe('UTracerComponent', () => {
                 plateCurrent: 5.67
             };
             spyOn(uTracerService, 'ping').and.resolveTo(adcData);
-
             // act
             await readerService.read();
             fixture.detectChanges();
-
             // assert
             expect(component.adcData).toEqual(adcData);
             const debugTable = fixture.nativeElement.querySelector('app-utracer-debug table');
@@ -314,6 +342,24 @@ describe('UTracerComponent', () => {
             await component.measureData();
             // assert
             expect(measureSpy).not.toHaveBeenCalled();
+        });
+
+        it('does not measure when the reader is not ready or ADC data is missing', async () => {
+            // arrange
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            const measureSpy = spyOn(uTracerService, 'measure');
+            const reader = readerService as unknown as { _state: string };
+            // act
+            await component.measureData();
+            reader._state = 'ready';
+            component.adcData = null;
+            await component.measureData();
+            // assert
+            expect(measureSpy).not.toHaveBeenCalled();
+            // cleanup
+            reader._state = 'idle';
         });
     });
 
@@ -887,6 +933,34 @@ describe('UTracerComponent', () => {
             reader._state = 'idle';
             fixture.detectChanges();
             expect(component.abortController).toBeNull();
+        });
+
+        it('turns off the heater and ends the sequence when destroyed while heated', async () => {
+            // arrange
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            component.constantValues['eh'] = 6.3;
+            spyOn(globalThis, 'setTimeout').and.callFake(((handler: TimerHandler) => {
+                if (typeof handler === 'function')
+                    handler();
+                return 0;
+            }) as typeof setTimeout);
+            spyOn(uTracerService, 'ping').and.resolveTo({ ...baseAdcData, positivePowerSupplyVoltage: 20 });
+            const heaterSpy = spyOn(uTracerService, 'setHeaterVoltage').and.resolveTo();
+            spyOn(uTracerService, 'start').and.resolveTo();
+            spyOn(uTracerService, 'isConnected').and.returnValue(true);
+            const endSpy = spyOn(uTracerService, 'end').and.resolveTo();
+            await readerService.start(new AbortController().signal, 200, 0x40, 0x08, 0x08, 6.3);
+            heaterSpy.calls.reset();
+            // act
+            component.ngOnDestroy();
+            for (let i = 0; i < 10; i++)
+                await Promise.resolve();
+            // assert
+            expect(heaterSpy).toHaveBeenCalledWith(0, 0);
+            expect(endSpy).toHaveBeenCalled();
+            expect(readerService.state).toBe('idle');
         });
 
         it('shares one reader service between measurement screen and setup modal', async () => {
