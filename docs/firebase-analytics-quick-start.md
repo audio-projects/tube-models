@@ -1,25 +1,28 @@
 # Firebase Analytics - Quick Integration Guide
 
-## ℹ️ Development Mode
+## Development mode
 
-**Analytics is automatically disabled in development** (`npm start`). All events log to console with prefix `[Analytics - Dev Mode]` instead of being sent to Firebase. This prevents development data from polluting your analytics reports.
+**Analytics is disabled in development** (`npm start`, `environment.production = false`). `AnalyticsService` logs calls to the console with the `[Analytics - Dev Mode]` prefix instead of contacting Firebase. It does not check browser support or resolve the Analytics provider.
 
-## 🚀 Quick Start
+In production, the provider is registered only when `environment.production` is true. `AnalyticsService` checks `isSupported()` before resolving the lazy provider; unsupported browsers, private contexts, blocked storage, and provider failures leave analytics disabled without breaking app startup. See `docs/firebase-analytics-integration.md` for the complete initialization and privacy documentation.
 
-### 1. Get Your Measurement ID
-```
+## Quick start
+
+### 1. Get the Measurement ID
+
+```text
 Firebase Console → Project Settings → Your apps → Web app config
 Look for: measurementId: "G-XXXXXXXXXX"
 ```
 
-### 2. Update Environment Files
-```typescript
-// src/environments/environment.ts & environment.prod.ts
-measurementId: "G-YOUR_ACTUAL_ID" // Replace placeholder
-```
+### 2. Check environment files
 
-### 3. Inject Analytics Service
+Configure `measurementId` in `src/environments/environment.ts` and `src/environments/environment.prod.ts` if it is not already present. The Firebase web configuration is public client configuration, not a secret.
+
+### 3. Inject AnalyticsService
+
 ```typescript
+import { inject } from '@angular/core';
 import { AnalyticsService } from '../services/analytics.service';
 
 export class YourComponent {
@@ -27,45 +30,54 @@ export class YourComponent {
 }
 ```
 
-## 📝 Common Usage Patterns
+## Common usage patterns
 
-### Track Page Views
+### Track tube views
+
 ```typescript
-this.analytics.logTubeView(tubeId, tubeName);
+this.analytics.logTubeView(tubeId);
 ```
 
-### Track File Uploads
+### Track file uploads
+
 ```typescript
 this.analytics.logTubeUpload('.utd', 'triode');
 ```
 
-### Track Calculations
+### Track calculations
+
 ```typescript
 this.analytics.logParameterCalculation('norman-koren-triode', 'triode');
 ```
 
-### Track Plot Generation
+### Track plot generation
+
 ```typescript
 this.analytics.logPlotGeneration('characteristic_curve', 'pentode');
 ```
 
-### Track Save Operations
+### Track save operations
+
 ```typescript
 this.analytics.logTubeSave(tubeId, isUpdate);
 ```
 
-### Track Search/Filter
+### Track search/filter activity
+
 ```typescript
-this.analytics.logTubeSearch(searchTerm, resultsCount);
+this.analytics.logTubeSearch(resultsCount);
 ```
 
-### Track Optimization
+Only the result count is sent; do not pass the raw search query.
+
+### Track optimization
+
 ```typescript
-// In worker message handler
 this.analytics.logOptimization('powell', converged, iterations);
 ```
 
-### Custom Events
+### Custom events
+
 ```typescript
 this.analytics.logEvent('custom_event', {
     param1: 'value1',
@@ -73,55 +85,54 @@ this.analytics.logEvent('custom_event', {
 });
 ```
 
-## 🔍 Testing
+Do not include user-supplied free text, tube names, search queries, email addresses, comments, file contents, or measurement values in event parameters. Add any new event and its parameters to `docs/firebase-analytics-integration.md`.
 
-### Browser Console
-```javascript
-// Enable debug mode
-window['ga-disable-G-YOUR_MEASUREMENT_ID'] = false;
-```
+## Testing and debugging
+
+### Browser console
+
+In development, events appear with the `[Analytics - Dev Mode]` prefix. In a production build, use the Chrome Google Analytics Debugger extension for DebugView output.
 
 ### Firebase Console
-```
+
+```text
 Firebase Console → Analytics → DebugView
-Events appear within minutes
 ```
 
-## 📋 Integration Checklist
+DebugView events appear within minutes; standard reports can take up to 24 hours.
 
-- [ ] Get Measurement ID from Firebase Console
-- [ ] Update `src/environments/environment.ts`
-- [ ] Update `src/environments/environment.prod.ts`
-- [ ] Verify Analytics enabled in Firebase Console
-- [ ] Add `logTubeView()` in TubeComponent
-- [ ] Add `logTubeUpload()` in TubeComponent
-- [ ] Add `logPlotGeneration()` in TubePlotComponent
-- [ ] Add `logParameterCalculation()` in parameter components
-- [ ] Add `logTubeSearch()` in TubesComponent
-- [ ] Add `logTubeSave()` in FirebaseTubeService
+## Integration checklist
+
+- [ ] Get the Measurement ID from Firebase Console
+- [ ] Verify the Measurement ID is present in both environment files
+- [ ] Verify Analytics is enabled in Firebase Console
+- [ ] Keep the `environment.production` gate and lazy `isSupported()` guard intact
+- [ ] Add new events only with low-cardinality, non-PII parameters and document them
 - [ ] Test in DebugView
-- [ ] Verify events in Analytics Dashboard (24h delay)
+- [ ] Verify events in the Analytics dashboard (up to 24-hour delay)
 
-## ⚡ Already Integrated
+## Already integrated
 
-✅ Authentication tracking (login/signup)
-✅ User ID tracking
-✅ Service infrastructure
-✅ Error handling
+- Authentication tracking (`login`, `sign_up`, and Firebase Auth user ID set/cleared on sign-out)
+- Tube view, upload, save, plot generation, and parameter calculation events
+- Production-only initialization with `isSupported()` fallback and development console logging
 
-## 📚 Full Documentation
+## References
 
-See `docs/firebase-analytics-integration.md` for complete details.
+- Full documentation: `docs/firebase-analytics-integration.md`
+- Firestore access model: `docs/firestore-security.md`
 
-## 🆘 Help
+## Help
 
 **Events not appearing?**
-1. Check browser console for errors
-2. Verify measurementId in environment files
-3. Enable Analytics in Firebase Console
-4. Use DebugView for real-time verification
 
-**Build errors?**
+1. Check that the build is production and the Measurement ID is configured.
+2. Verify the browser supports cookies and IndexedDB; analytics is intentionally disabled otherwise.
+3. Check the browser console for Analytics initialization errors.
+4. Confirm events in DebugView and allow time for standard reports.
+
+**Build errors about Analytics types?**
+
 ```bash
 npm install
 npm run build

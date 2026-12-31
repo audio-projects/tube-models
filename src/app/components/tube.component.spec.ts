@@ -353,7 +353,7 @@ describe('TubeComponent', () => {
             expect(component.tubeId).toBe('tube1');
             expect(component.isNewTube).toBe(false);
             expect(firebaseTubeService.getTubeById).toHaveBeenCalledWith('tube1');
-            expect(analyticsService.logTubeView).toHaveBeenCalledWith('tube1', 'ECC83');
+            expect(analyticsService.logTubeView).toHaveBeenCalledWith('tube1');
         });
 
         it('should create new tube when tubeId is "new"', () => {
