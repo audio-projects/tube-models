@@ -83,7 +83,6 @@ export class UTracerComponent implements OnDestroy {
     showSetupModal = false;
 
     // measurement process state
-    state1: 'idle' | 'heating' | 'ready' | 'measuring' = 'idle';
     heatingProgress = 0;
     abortController: AbortController | null = null;
 
@@ -92,8 +91,6 @@ export class UTracerComponent implements OnDestroy {
     currentConfig: MeasurementConfig | null = null;
 
     // form values
-    measureIa = true;
-    measureIs = false;
     sweptMin = 0;
     sweptMax = 300;
     sweptSteps = 20;
@@ -179,7 +176,7 @@ export class UTracerComponent implements OnDestroy {
         // abort active measurement
         this.abortOperation();
         // shut down heater and reader
-        this.shutdownReader();
+        void this.shutdownReader();
         // destroy chart
         if (this.chart) {
             // destroy
@@ -194,7 +191,7 @@ export class UTracerComponent implements OnDestroy {
         // abort active measurement
         this.abortOperation();
         // shut down heater and reader
-        this.shutdownReader();
+        void this.shutdownReader();
     }
 
     @HostListener('window:beforeunload')
@@ -202,7 +199,7 @@ export class UTracerComponent implements OnDestroy {
         // abort active measurement
         this.abortOperation();
         // shut down heater and reader
-        this.shutdownReader();
+        void this.shutdownReader();
     }
 
     get state() {
@@ -331,9 +328,6 @@ export class UTracerComponent implements OnDestroy {
         // select config
         this.currentConfig = this.measurementConfigs[this.selectedMeasurementType] || null;
         if (this.currentConfig) {
-            // update measured currents
-            this.measureIa = this.currentConfig.measuredCurrents.ia;
-            this.measureIs = this.currentConfig.measuredCurrents.is;
             // initialize constant values
             this.constantValues = {
                 eh: this.calculateInitialHeaterVoltage()
@@ -468,11 +462,11 @@ export class UTracerComponent implements OnDestroy {
         if (!this.currentConfig || this.uTracerReaderService.state !== 'idle')
             return;
 
+        // create abort controller
+        this.abortController = new AbortController();
+        // signal
+        const signal = this.abortController.signal;
         try {
-            // create abort controller
-            this.abortController = new AbortController();
-            // signal
-            const signal = this.abortController.signal;
             // heater value
             const eh = this.constantValues['eh'] || 0;
             // start heating tube with selected measurement settings
@@ -484,9 +478,20 @@ export class UTracerComponent implements OnDestroy {
             }
         }
         finally {
-            // reset abort controller
-            this.abortController = null;
-            this.cdr.markForCheck();
+            try {
+                // wait for cleanup unless the reader reached ready state
+                if (signal.aborted || !this.isReaderReady())
+                    await this.shutdownReader();
+            }
+            catch (error) {
+                // show unexpected stop failure
+                this.toastService.warning(typeof error === 'string' ? error : 'Stopped');
+            }
+            finally {
+                // reset abort controller
+                this.abortController = null;
+                this.cdr.markForCheck();
+            }
         }
     }
 
@@ -675,7 +680,7 @@ export class UTracerComponent implements OnDestroy {
             }
             finally {
                 // shut down heater and end measurement sequence
-                await this.uTracerReaderService.stop();
+                await this.shutdownReader();
             }
         }
         catch (error) {
@@ -695,7 +700,7 @@ export class UTracerComponent implements OnDestroy {
             // indicate stop
             this.abortOperation();
             // cancel active serial command and shut down heater
-            this.shutdownReader();
+            void this.shutdownReader();
         }
     }
 
@@ -707,9 +712,14 @@ export class UTracerComponent implements OnDestroy {
         }
     }
 
-    private shutdownReader(): void {
+    private isReaderReady(): boolean {
+        // check reader reached ready state
+        return this.uTracerReaderService.state === 'ready';
+    }
+
+    private shutdownReader(): Promise<void> {
         // stop reader and turn off heater
-        void this.uTracerReaderService.stop();
+        return this.uTracerReaderService.stop();
     }
 
     isFormValid(): boolean {

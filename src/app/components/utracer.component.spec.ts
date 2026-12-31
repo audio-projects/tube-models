@@ -812,6 +812,83 @@ describe('UTracerComponent', () => {
             expect(readerService.state).toBe('idle');
         });
 
+        it('keeps the abort button enabled until heating abort cleanup completes', async () => {
+            // arrange
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            component.constantValues['eh'] = 6.3;
+            const reader = readerService as unknown as { _state: string };
+            let resolveCleanup!: () => void;
+            const cleanupPromise = new Promise<void>(resolve => resolveCleanup = resolve);
+            spyOn(readerService, 'start').and.callFake((signal: AbortSignal) => {
+                reader._state = 'heating';
+                return new Promise<void>(resolve => signal.addEventListener('abort', () => resolve()));
+            });
+            const stopSpy = spyOn(readerService, 'stop').and.returnValue(cleanupPromise);
+            const startPromise = component.startMeasurement();
+            // act
+            component.abortMeasurement();
+            for (let i = 0; i < 6; i++)
+                await Promise.resolve();
+            fixture.detectChanges();
+            // assert
+            const abortButton = fixture.nativeElement.querySelector('.modal-footer .btn-danger') as HTMLButtonElement | null;
+            expect(stopSpy).toHaveBeenCalled();
+            expect(abortButton).not.toBeNull();
+            expect(abortButton!.disabled).toBeFalse();
+            expect(component.abortController).not.toBeNull();
+            resolveCleanup();
+            await startPromise;
+            reader._state = 'idle';
+            fixture.detectChanges();
+            expect(component.abortController).toBeNull();
+        });
+
+        it('keeps the abort button enabled until measurement abort cleanup completes', async () => {
+            // arrange
+            component.tube = triodeTube;
+            component.selectedMeasurementType = 'IP_VA_VG_VH';
+            component.onMeasurementTypeChange();
+            component.discreteValuesArray = [-2];
+            component.sweptMin = 2;
+            component.sweptMax = 2;
+            component.sweptSteps = 1;
+            component.constantValues['eh'] = 6.3;
+            const reader = readerService as unknown as { _state: string };
+            reader._state = 'ready';
+            component.adcData = { ...baseAdcData, positivePowerSupplyVoltage: 20 };
+            let resolveMeasure!: (value: AdcData | null) => void;
+            const measurePromise = new Promise<AdcData | null>(resolve => resolveMeasure = resolve);
+            spyOn(readerService, 'measure').and.callFake(() => {
+                reader._state = 'reading';
+                return measurePromise;
+            });
+            let resolveCleanup!: () => void;
+            const cleanupPromise = new Promise<void>(resolve => resolveCleanup = resolve);
+            const stopSpy = spyOn(readerService, 'stop').and.returnValue(cleanupPromise);
+            const measurementPromise = component.measureData();
+            for (let i = 0; i < 4; i++)
+                await Promise.resolve();
+            // act
+            component.abortMeasurement();
+            resolveMeasure(null);
+            for (let i = 0; i < 4; i++)
+                await Promise.resolve();
+            fixture.detectChanges();
+            // assert
+            const abortButton = fixture.nativeElement.querySelector('.modal-footer .btn-danger') as HTMLButtonElement | null;
+            expect(stopSpy).toHaveBeenCalled();
+            expect(abortButton).not.toBeNull();
+            expect(abortButton!.disabled).toBeFalse();
+            expect(component.abortController).not.toBeNull();
+            resolveCleanup();
+            await measurementPromise;
+            reader._state = 'idle';
+            fixture.detectChanges();
+            expect(component.abortController).toBeNull();
+        });
+
         it('shares one reader service between measurement screen and setup modal', async () => {
             // arrange
             spyOn(globalThis, 'setTimeout').and.returnValue(0 as unknown as ReturnType<typeof setTimeout>);

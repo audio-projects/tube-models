@@ -72,8 +72,6 @@ export class UTracerSetupComponent implements OnInit, OnDestroy {
     testScreenVoltage = 0;
     testHeaterVoltage = 0;
 
-    autoReadEnabled = false;
-
     heatingProgress = 0;
     heaterVoltage = 0;
 

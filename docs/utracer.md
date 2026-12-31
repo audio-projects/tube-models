@@ -5,6 +5,8 @@
 The uTracer measurement dialog captures characteristic sweeps directly over Web Serial:
 
 - Measurement settings selected in the UI (compliance limit, averaging mode, plate current range, and screen current range) are sent to the hardware in the start command and the selected averaging is used for every point.
+- Measurement type configurations determine whether plate and screen currents are recorded and plotted; no separate hold-voltage or current-selection controls are shown.
+- The Abort button remains enabled until aborted operation cleanup (heater off and serial sequence shutdown) completes. The setup dialog cancels its scheduled reader initialization when it is closed or destroyed, or when the page is hidden or unloaded.
 - Linear and logarithmic sweeps include both minimum and maximum setpoints; sweep steps must be a whole number of at least 1 and the maximum must be greater than or equal to the minimum.
 - Generated points store calibrated plate and screen currents in mA, not raw ADC counts; triode measurements store zero screen current.
 - Completed measurement files are analyzed with the same parser used for imported `.utd` files before being added to the tube, so file-level constants such as screen and heater voltage are populated for circuit export.
