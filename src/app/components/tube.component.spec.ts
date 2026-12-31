@@ -1109,6 +1109,68 @@ describe('TubeComponent', () => {
         });
     });
 
+    describe('uploadFiles', () => {
+        it('should show the parser error when the Curve header is missing', async () => {
+            // arrange
+            spyOn(window, 'setTimeout');
+            spyOn(console, 'error');
+            component.tube = { ...mockTube, files: [] };
+            const file = new File(['Point\tIa (mA)\n1\t0.5\n'], 'missing-curve.utd', { type: 'text/plain' });
+            // act
+            await component.uploadFiles([file]);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Error processing file "missing-curve.utd": Line 1: missing required column "Curve".');
+            expect(component.tube?.files.length).toBe(0);
+            expect(toastService.success).not.toHaveBeenCalled();
+            expect(analyticsService.logTubeUpload).not.toHaveBeenCalled();
+        });
+
+        it('should show the parser error with line number for an invalid row', async () => {
+            // arrange
+            spyOn(window, 'setTimeout');
+            spyOn(console, 'error');
+            component.tube = { ...mockTube, files: [] };
+            const file = new File(['Point\tCurve\tIa (mA)\n1\t1\t0.5\n2\t1\t12abc\n'], 'invalid-row.utd', { type: 'text/plain' });
+            // act
+            await component.uploadFiles([file]);
+            // assert
+            expect(toastService.error).toHaveBeenCalledWith('Error processing file "invalid-row.utd": Line 3: invalid number "12abc" in column "Ia (mA)".');
+            expect(component.tube?.files.length).toBe(0);
+            expect(toastService.success).not.toHaveBeenCalled();
+        });
+
+        it('should add a valid tab-delimited file and show success', async () => {
+            // arrange
+            spyOn(window, 'setTimeout');
+            component.tube = { ...mockTube, files: [] };
+            const file = new File(['Point\tCurve\tIa (mA)\tVg (V)\tVa (V)\n1\t1\t0.5\t-2\t100\n'], 'valid.utd', { type: 'text/plain' });
+            // act
+            await component.uploadFiles([file]);
+            // assert
+            expect(component.tube?.files.length).toBe(1);
+            expect(component.tube?.files[0].name).toBe('valid.utd');
+            expect(toastService.success).toHaveBeenCalledWith('Successfully processed 1 of 1 files.');
+            expect(toastService.error).not.toHaveBeenCalled();
+            expect(analyticsService.logTubeUpload).toHaveBeenCalledWith('.utd', 'Triode');
+        });
+
+        it('should process a mixed batch and report an error only for the invalid file', async () => {
+            // arrange
+            spyOn(window, 'setTimeout');
+            spyOn(console, 'error');
+            component.tube = { ...mockTube, files: [] };
+            const validFile = new File(['Point\tCurve\tIa (mA)\n1\t1\t0.5\n'], 'good.utd', { type: 'text/plain' });
+            const invalidFile = new File(['Point\tIa (mA)\n1\t0.5\n'], 'bad.utd', { type: 'text/plain' });
+            // act
+            await component.uploadFiles([validFile, invalidFile]);
+            // assert
+            expect(component.tube?.files.length).toBe(1);
+            expect(component.tube?.files[0].name).toBe('good.utd');
+            expect(toastService.error).toHaveBeenCalledWith('Error processing file "bad.utd": Line 1: missing required column "Curve".');
+            expect(toastService.success).toHaveBeenCalledWith('Successfully processed 1 of 2 files.');
+        });
+    });
+
     describe('viewFileData', () => {
         it('should display file information', () => {
             // arrange
