@@ -1,5 +1,5 @@
 import { File } from '../files';
-import { fileAnalysis, fileParserService } from './file-parser-service';
+import { fileAnalysis, fileParserService, parseUtdFile } from './file-parser-service';
 
 const fileData1 = `Point    Curve     Ia (mA)        Is (mA)       Vg (V)          Va (V)         Vs (V)         Vf (V)
 1        1          0              0             -3.5            3.29           199.71         6.29 
@@ -464,49 +464,330 @@ describe('services / fileParserService', () => {
 });
 
 
-const analyzeFile = function(filename: string, expectedType: string, expectedLabel: string, done: DoneFn) {
-    // fetch test data
-    fetch(filename)
-        .then((response) => response.text())
-        .then((data) => {
-            // parse file
-            const file = fileParserService(filename, data);
-            if (!file) {
-                // fail
-                fail('Failed to parse test data');
-                // done
-                done();
-                // exit
-                return;
-            }
-            // analyze file
-            const analysis = fileAnalysis(file);
-            // expect
-            expect(analysis.measurementType).toBe(expectedType);
-            expect(analysis.measurementTypeLabel).toBe(expectedLabel);
-            // done
-            done();
-        })
-        .catch((error) => {
-            // fail
-            fail('Failed to fetch test data: ' + error);
-            // done
-            done();
-        });
-};
+describe('services / fileParserService / parseUtdFile', () => {
+
+    it('should parse tab-delimited file with single tabs', () => {
+        // arrange
+        const text = [
+            'Point\tCurve\tIa (mA)\tIs (mA)\tVg (V)\tVa (V)\tVs (V)\tVf (V)',
+            '1\t1\t0\t0\t-2\t100\t250\t6.3',
+            '2\t1\t1\t0\t-2\t150\t250\t6.3',
+            '1\t2\t0\t0\t-3\t100\t250\t6.3',
+            '2\t2\t2\t0\t-3\t150\t250\t6.3',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('tabs.utd', text);
+        // assert
+        expect(result.error).toBeUndefined();
+        expect(result.file).toBeDefined();
+        expect(result.file!.series.length).toBe(2);
+        expect(result.file!.series[0].points.length).toBe(2);
+        expect(result.file!.series[1].points[1]).toEqual({ index: 2, ip: 2, is: 0, eg: -3, ep: 150, es: 250, eh: 6.3 });
+        expect(result.file!.measurementType).toBe('IP_VA_VG_VH');
+    });
+
+    it('should parse space-padded header and single-space data rows', () => {
+        // arrange
+        const text = [
+            'Point    Curve    Ia (mA)    Vg (V)    Va (V)',
+            '1 1 0 -2 100',
+            '2 1 0.5 -2 150',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('spaces.utd', text);
+        // assert
+        expect(result.file).toBeDefined();
+        expect(result.file!.series[0].points[0]).toEqual({ index: 1, ip: 0, eg: -2, ep: 100 });
+        expect(result.file!.series[0].points[1]).toEqual({ index: 2, ip: 0.5, eg: -2, ep: 150 });
+    });
+
+    it('should parse columns in reordered header order', () => {
+        // arrange
+        const text = [
+            'Curve\tVg (V)\tVa (V)\tIa (mA)\tPoint',
+            '1\t-2\t100\t0.5\t1',
+            '1\t-2\t150\t1.5\t2',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('reordered.utd', text);
+        // assert
+        expect(result.error).toBeUndefined();
+        expect(result.file!.series[0].points[0]).toEqual({ eg: -2, ep: 100, ip: 0.5, index: 1 });
+        expect(result.file!.series[0].points[1]).toEqual({ eg: -2, ep: 150, ip: 1.5, index: 2 });
+    });
+
+    it('should match headers case-insensitively and with bare aliases', () => {
+        // arrange
+        const text = [
+            'POINT\tcurve\tIA\tVG\tVA',
+            '1\tA\t0.5\t-2\t100',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('aliases.utd', text);
+        // assert
+        expect(result.error).toBeUndefined();
+        expect(result.file!.series.length).toBe(1);
+        expect(result.file!.series[0].points[0]).toEqual({ index: 1, ip: 0.5, eg: -2, ep: 100 });
+    });
+
+    it('should ignore blank lines and hash comments anywhere in the file', () => {
+        // arrange
+        const text = [
+            '# measurement header comment',
+            '',
+            'Point\tCurve\tIa (mA)\tVg (V)\tVa (V)',
+            '',
+            '1\t1\t0\t-2\t100',
+            '# skipped row comment',
+            '2\t1\t1\t-2\t150',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('comments.utd', text);
+        // assert
+        expect(result.error).toBeUndefined();
+        expect(result.file!.series[0].points.length).toBe(2);
+        expect(result.file!.series[0].points[1].ip).toBe(1);
+    });
+
+    it('should return an error when the Curve column is missing', () => {
+        // arrange
+        const text = [
+            'Point\tIa (mA)\tVg (V)',
+            '1\t0.5\t-2',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('missing-curve.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.line).toBe(1);
+        expect(result.error!.message).toContain('missing required column "Curve"');
+    });
+
+    it('should return an error when no measurement column is present', () => {
+        // arrange
+        const text = [
+            'Point\tCurve',
+            '1\t1',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('no-measurements.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.line).toBe(1);
+        expect(result.error!.message).toContain('at least one measurement column');
+    });
+
+    it('should return an error when a recognized header is duplicated', () => {
+        // arrange
+        const text = [
+            'Curve\tIa (mA)\tIa',
+            '1\t0.5\t1',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('duplicate.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.line).toBe(1);
+        expect(result.error!.message).toContain('duplicate column "Ia"');
+    });
+
+    it('should return an error when the file has no header row', () => {
+        // arrange
+        const text = '# only a comment\n\n';
+        // act
+        const result = parseUtdFile('empty.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.message).toBe('No header row found.');
+    });
+
+    it('should return an error with the physical line number for an invalid number', () => {
+        // arrange
+        const text = [
+            '# comment line',
+            'Point\tCurve\tIa (mA)\tVg (V)',
+            '',
+            '1\t1\t0.5\t-2',
+            '2\t1\t12abc\t-2',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('invalid-number.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.line).toBe(5);
+        expect(result.error!.message).toContain('Line 5');
+        expect(result.error!.message).toContain('12abc');
+        expect(result.error!.message).toContain('Ia (mA)');
+    });
+
+    it('should return an error when a row has the wrong number of columns', () => {
+        // arrange
+        const text = [
+            'Point\tCurve\tIa (mA)\tVg (V)',
+            '1\t1\t0.5',
+        ].join('\n');
+        // act
+        const result = parseUtdFile('wrong-columns.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.line).toBe(2);
+        expect(result.error!.message).toBe('Line 2: expected 4 columns, found 3.');
+    });
+
+    it('should return an error when the file has no data rows', () => {
+        // arrange
+        const text = 'Point\tCurve\tIa (mA)\n';
+        // act
+        const result = parseUtdFile('header-only.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error).toBeDefined();
+        expect(result.error!.message).toBe('No measurement data rows found.');
+    });
+
+    it('should keep fileParserService returning a file for valid input and undefined for invalid input', () => {
+        // arrange
+        const validText = 'Point\tCurve\tIa (mA)\n1\t1\t0.5';
+        const invalidText = 'Point\tIa (mA)\n1\t0.5';
+        // act
+        const validFile = fileParserService('valid.utd', validText);
+        const invalidFile = fileParserService('invalid.utd', invalidText);
+        // assert
+        expect(validFile).toBeDefined();
+        expect(validFile!.name).toBe('valid.utd');
+        expect(invalidFile).toBeUndefined();
+    });
+
+    it('should parse tab-delimited CRLF and lone CR line endings', () => {
+        // arrange
+        const lines = ['Point\tCurve\tIa (mA)', '1\t1\t0.5', '2\t1\t1'];
+        const crlfText = lines.join('\r\n');
+        const crText = lines.join('\r');
+        // act
+        const crlfResult = parseUtdFile('crlf.utd', crlfText);
+        const crResult = parseUtdFile('cr.utd', crText);
+        // assert
+        expect(crlfResult.error).toBeUndefined();
+        expect(crlfResult.file!.series[0].points.length).toBe(2);
+        expect(crResult.error).toBeUndefined();
+        expect(crResult.file!.series[0].points[1].ip).toBe(1);
+    });
+
+    it('should reject non-finite numeric literals as invalid numbers', () => {
+        // arrange
+        const infinityResult = parseUtdFile('infinity.utd', 'Point\tCurve\tIa (mA)\n1\t1\tInfinity');
+        const nanResult = parseUtdFile('nan.utd', 'Point\tCurve\tIa (mA)\n1\t1\tNaN');
+        const overflowResult = parseUtdFile('overflow.utd', 'Point\tCurve\tIa (mA)\n1\t1\t1e400');
+        // act & assert
+        expect(infinityResult.file).toBeUndefined();
+        expect(infinityResult.error!.line).toBe(2);
+        expect(infinityResult.error!.message).toContain('Infinity');
+        expect(nanResult.file).toBeUndefined();
+        expect(nanResult.error!.line).toBe(2);
+        expect(overflowResult.file).toBeUndefined();
+        expect(overflowResult.error!.line).toBe(2);
+    });
+
+    it('should report the physical header line when comments and blank lines precede the header', () => {
+        // arrange
+        const text = ['# comment', '', 'Point\tIa (mA)', '1\t0.5'].join('\n');
+        // act
+        const result = parseUtdFile('header-line.utd', text);
+        // assert
+        expect(result.file).toBeUndefined();
+        expect(result.error!.line).toBe(3);
+        expect(result.error!.message).toContain('Line 3');
+    });
+
+    it('should parse space-padded data rows with a tab-delimited header', () => {
+        // arrange
+        const text = ['Point\tCurve\tIa (mA)\tVg (V)\tVa (V)', '1   1   0.5   -2   100'].join('\n');
+        // act
+        const result = parseUtdFile('padded-rows.utd', text);
+        // assert
+        expect(result.error).toBeUndefined();
+        expect(result.file!.series[0].points[0]).toEqual({ index: 1, ip: 0.5, eg: -2, ep: 100 });
+    });
+
+    it('should parse all remaining checked-in fixture files', async () => {
+        // arrange
+        const fileNames = ['ECC82.utd', 'ECC83.utd', 'EF80_200.utd', 'EF80_300.utd', 'EF80_triode.utd', 'EL500_200.utd', 'EL500_250.utd', 'EL500_300.utd', 'pf86_triode.utd'];
+        const files: File[] = [];
+        // act
+        for (const fileName of fileNames) {
+            const response = await fetch('/test-assets/' + fileName);
+            const data = await response.text();
+            const file = fileParserService(fileName, data);
+            expect(file).toBeDefined();
+            if (file)
+                files.push(file);
+        }
+        // assert
+        expect(files.length).toBe(fileNames.length);
+        for (const file of files) {
+            expect(file.series.length).toBeGreaterThan(0);
+            expect(file.series.every((series) => series.points.length > 0)).toBe(true);
+        }
+    });
+});
 
 describe('services / fileParserService / fileAnalysis', () => {
 
-    it('it should analyze ECC81.utd file', (done) => {
-        analyzeFile('/test-assets/ECC81.utd', 'IP_VA_VG_VH', 'Ia(Va, Vg) with Vh≈12.6V', done);
+    it('it should analyze ECC81.utd file', async () => {
+        // arrange
+        const response = await fetch('/test-assets/ECC81.utd');
+        const data = await response.text();
+        // act
+        const file = fileParserService('ECC81.utd', data);
+        // assert
+        expect(file).toBeDefined();
+        if (!file) {
+            fail('Failed to parse test data');
+            return;
+        }
+        const analysis = fileAnalysis(file);
+        expect(analysis.measurementType).toBe('IP_VA_VG_VH');
+        expect(analysis.measurementTypeLabel).toBe('Ia(Va, Vg) with Vh≈12.6V');
     });
 
-    it('it should analyze EF80_250.utd file', (done) => {
-        analyzeFile('/test-assets/EF80_250.utd', 'IPIS_VA_VG_VS_VH', 'Ia(Va, Vg), Is(Va, Vg) with Vs≈249.2V, Vh≈6.3V', done);
+    it('it should analyze EF80_250.utd file', async () => {
+        // arrange
+        const response = await fetch('/test-assets/EF80_250.utd');
+        const data = await response.text();
+        // act
+        const file = fileParserService('EF80_250.utd', data);
+        // assert
+        expect(file).toBeDefined();
+        if (!file) {
+            fail('Failed to parse test data');
+            return;
+        }
+        const analysis = fileAnalysis(file);
+        expect(analysis.measurementType).toBe('IPIS_VA_VG_VS_VH');
+        expect(analysis.measurementTypeLabel).toBe('Ia(Va, Vg), Is(Va, Vg) with Vs≈249.2V, Vh≈6.3V');
     });
 
-    it('it should analyze EL500_triode.utd file', (done) => {
-        analyzeFile('/test-assets/EL500_triode.utd', 'IPIS_VAVS_VG_VH', 'Ia(Va=Vs, Vg) + Is(Va=Vs, Vg) with Vh≈6.3V', done);
+    it('it should analyze EL500_triode.utd file', async () => {
+        // arrange
+        const response = await fetch('/test-assets/EL500_triode.utd');
+        const data = await response.text();
+        // act
+        const file = fileParserService('EL500_triode.utd', data);
+        // assert
+        expect(file).toBeDefined();
+        if (!file) {
+            fail('Failed to parse test data');
+            return;
+        }
+        const analysis = fileAnalysis(file);
+        expect(analysis.measurementType).toBe('IPIS_VAVS_VG_VH');
+        expect(analysis.measurementTypeLabel).toBe('Ia(Va=Vs, Vg) + Is(Va=Vs, Vg) with Vh≈6.3V');
     });
 
     it('should include zero values in statistics when a column ends with zeros', () => {

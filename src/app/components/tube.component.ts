@@ -17,7 +17,7 @@ import { CommonModule } from '@angular/common';
 import { DerkEPentodeModelParametersComponent } from './derke-pentode-model-parameters.component';
 import { DerkPentodeModelParametersComponent } from './derk-pentode-model-parameters.component';
 import { File as TubeFile, Series } from '../files';
-import { fileParserService } from '../services/file-parser-service';
+import { parseUtdFile } from '../services/file-parser-service';
 import { FirebaseTubeService } from '../services/firebase-tube.service';
 import { FormsModule } from '@angular/forms';
 import { NormanKorenPentodeModelParametersComponent } from './norman-koren-pentode-model-parameters.component';
@@ -421,13 +421,18 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             }
             catch (error) {
                 console.error(`Error processing file ${file.name}:`, error);
-                this.toastService.error(`Error processing file "${file.name}". Please check the file format.`);
+                // surface the parser message when available
+                const message = error instanceof Error ? error.message : 'Please check the file format.';
+                // show the specific file error
+                this.toastService.error(`Error processing file "${file.name}": ${message}`);
             }
         }
 
         this.uploadProgress = 100;
         this.cdr.markForCheck();
-        this.toastService.success(`Successfully processed ${processedFiles} of ${totalFiles} files.`);
+        // show success only when at least one file was processed
+        if (processedFiles > 0)
+            this.toastService.success(`Successfully processed ${processedFiles} of ${totalFiles} files.`);
 
         // Track file upload event
         if (processedFiles > 0) {
@@ -453,11 +458,14 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
             reader.onload = (e) => {
                 try {
                     const content = e.target?.result as string;
-                    const parsedFile = fileParserService(file.name, content);
+                    const result = parseUtdFile(file.name, content);
 
-                    if (parsedFile && this.tube) {
-                        this.tube.files.push(parsedFile);
+                    if (result.file && this.tube) {
+                        this.tube.files.push(result.file);
                         resolve();
+                    }
+                    else if (result.error) {
+                        reject(new Error(result.error.message));
                     }
                     else {
                         reject(new Error('Unable to parse file'));

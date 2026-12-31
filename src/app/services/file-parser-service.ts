@@ -1,8 +1,39 @@
 import { File, Series, Point } from '../files';
 
-const fileParserColumns = ['Point', 'Ia (mA)', 'Vg (V)', 'Va (V)', 'Vs (V)', 'Is (mA)', 'Vf (V)'];
-const fileParserFields = ['index', 'ip', 'eg', 'ep', 'es', 'is', 'eh'];
-const fileParserSeriesColumn = 'Curve';
+type FileParserField = 'index' | 'ip' | 'eg' | 'ep' | 'es' | 'is' | 'eh';
+
+interface FileParserMapping {
+    index: number;
+    field: FileParserField;
+    label: string;
+}
+
+export interface FileParseError {
+    message: string;
+    line?: number;
+}
+
+export type FileParseResult =
+    | { file: File; error?: undefined }
+    | { file?: undefined; error: FileParseError };
+
+// map normalized headers to parser fields or the series column
+const fileParserHeaderFields: Record<string, FileParserField | 'series' | undefined> = {
+    'point': 'index',
+    'curve': 'series',
+    'ia(ma)': 'ip',
+    'ia': 'ip',
+    'is(ma)': 'is',
+    'is': 'is',
+    'vg(v)': 'eg',
+    'vg': 'eg',
+    'va(v)': 'ep',
+    'va': 'ep',
+    'vs(v)': 'es',
+    'vs': 'es',
+    'vf(v)': 'eh',
+    'vf': 'eh'
+};
 
 // Welford statistics accumulator
 interface WelfordStats {
@@ -241,88 +272,170 @@ export const fileAnalysis = function (file: File): File {
     return file;
 };
 
-export const fileParserService = function (name: string, text: string): File | undefined {
+const createParseError = function (message: string, line?: number): FileParseResult {
+    // include the line number only when it is known
+    return { error: line === undefined ? { message: message } : { message: message, line: line } };
+};
+
+// normalize a header token for case and whitespace insensitive matching
+const normalizeHeader = function (header: string): string {
+    // remove all whitespace and lowercase the label
+    return header.replace(/\s+/g, '').toLowerCase();
+};
+
+// check whether a line is blank or a hash comment
+const isSkippedLine = function (line: string): boolean {
+    // trim the line before checking blank and comment markers
+    const trimmed = line.trim();
+    // skip empty lines and lines starting with a hash
+    return trimmed.length === 0 || trimmed.startsWith('#');
+};
+
+// split a header line on tabs or runs of spaces while keeping single spaces in labels
+const tokenizeHeader = function (line: string): string[] {
+    // trim and split the header then drop any empty tokens
+    return line.trim().split(/\t+|\s{2,}/g).map((token) => token.trim()).filter((token) => token.length > 0);
+};
+
+// split a data row on any whitespace
+const tokenizeDataRow = function (line: string): string[] {
+    // trim and split the row into value tokens
+    return line.trim().split(/\s+/g);
+};
+
+// parse .utd file content into a structured result
+export const parseUtdFile = function (name: string, text: string): FileParseResult {
     // split data by end of lines
     const lines = text.split(/\r?\n|\r/g);
-    // column positions
-    const columnPositions: Record<string, number> = {};
+    // locate the first non-skipped line
+    let headerLineIndex = -1;
+    // scan lines until the header row is found
+    for (let i = 0; i < lines.length; i++) {
+        // stop at the first non-blank and non-comment line
+        if (!isSkippedLine(lines[i])) {
+            // record the header position
+            headerLineIndex = i;
+            // stop scanning
+            break;
+        }
+    }
+    // fail when no header row exists
+    if (headerLineIndex === -1)
+        return createParseError('No header row found.');
+    // convert the header index to a one-based line number
+    const headerLineNumber = headerLineIndex + 1;
+    // tokenize the header row
+    const headers = tokenizeHeader(lines[headerLineIndex]);
+    // fail when the header row contains no tokens
+    if (headers.length === 0)
+        return createParseError(`Line ${headerLineNumber}: empty header row.`, headerLineNumber);
+    // store recognized field positions
+    const columnPositions: Partial<Record<FileParserField, number>> = {};
+    // store mapped columns for row parsing
+    const mappedColumns: FileParserMapping[] = [];
     // series column position
     let seriesColumnIndex = -1;
-    // verify we have valid data
-    if (lines.length > 1) {
-        // first line are the headers
-        const headers = lines[0].split(/\s\s+/g);
-        // loop header
-        for (let j = 0; j < headers.length; j++) {
-            // find the index of the current header in columns
-            const index = fileParserColumns.indexOf(headers[j]);
-            if (index !== -1) {
-                // store column position
-                columnPositions[fileParserFields[index]] = j;
-            }
-            else if (headers[j] == fileParserSeriesColumn) {
-                // store series column position
-                seriesColumnIndex = j;
-            }
+    // count measurement columns excluding the point index
+    let measurementColumns = 0;
+    // loop header tokens
+    for (let j = 0; j < headers.length; j++) {
+        // find the normalized parser field for the current header
+        const field = fileParserHeaderFields[normalizeHeader(headers[j])];
+        // ignore unrecognized columns
+        if (field === undefined)
+            continue;
+        // handle the series column
+        if (field === 'series') {
+            // reject duplicate series columns
+            if (seriesColumnIndex !== -1)
+                return createParseError(`Line ${headerLineNumber}: duplicate column "${headers[j]}".`, headerLineNumber);
+            // store the series column position
+            seriesColumnIndex = j;
+            // continue with the next header
+            continue;
         }
-        // series
-        const series: Series[] = [];
-        // series index
-        const seriesIndex: Record<string, number> = {};
-        // loop data
-        for (let i = 1; i < lines.length; i++) {
-            // split line
-            const tokens = lines[i].split(/\s\s+/g);
-            // check tokens
-            if (tokens.length > fileParserFields.length) {
-                // evaluate series column
-                const s = tokens[seriesColumnIndex];
-                let si = seriesIndex[s];
-                // find series index
-                if (si === undefined) {
-                    // set array index
-                    si = seriesIndex[s] = series.length;
-                    // initialize array
-                    series.push({ eg: 0, points: [] });
-                }
-                // create new point
-                const point: Record<string, number> = {};
-                // current item is valid
-                let valid = true;
-                // loop fields
-                for (let x = 0; valid && x < fileParserFields.length; x++) {
-                    // find column position
-                    const columnPositionsIndex = columnPositions[fileParserFields[x]];
-                    if (isFinite(columnPositionsIndex)) {
-                        // value
-                        const value = parseFloat(tokens[columnPositionsIndex]);
-                        if (isFinite(value)) {
-                            // set item value
-                            point[fileParserFields[x]] = value;
-                        }
-                        else {
-                            // not a number
-                            valid = false;
-                        }
-                    }
-                }
-                // check if point is valid
-                if (valid) {
-                    // add item to array
-                    series[si].points.push(point as unknown as Point);
-                }
-            }
-        }
-        // create file
-        const file: File = {
-            name: name,
-            series: series,
-            measurementType: 'UNKNOWN',
-            measurementTypeLabel: 'Unknown',
-            egOffset: 0
-        };
-        // analyze file
-        return fileAnalysis(file);
+        // reject duplicate field columns
+        if (columnPositions[field] !== undefined)
+            return createParseError(`Line ${headerLineNumber}: duplicate column "${headers[j]}".`, headerLineNumber);
+        // store the field position
+        columnPositions[field] = j;
+        // track the mapping for row parsing
+        mappedColumns.push({ index: j, field: field, label: headers[j] });
+        // count columns that carry measurements
+        if (field !== 'index')
+            measurementColumns++;
     }
-    return undefined;
+    // require the series column
+    if (seriesColumnIndex === -1)
+        return createParseError(`Line ${headerLineNumber}: missing required column "Curve".`, headerLineNumber);
+    // require at least one measurement column
+    if (measurementColumns === 0)
+        return createParseError(`Line ${headerLineNumber}: header must include at least one measurement column (Ia, Is, Vg, Va, Vs, or Vf).`, headerLineNumber);
+    // series
+    const series: Series[] = [];
+    // series index
+    const seriesIndex: Record<string, number> = {};
+    // count parsed points
+    let pointCount = 0;
+    // loop data rows
+    for (let i = headerLineIndex + 1; i < lines.length; i++) {
+        // skip blank and comment lines
+        if (isSkippedLine(lines[i]))
+            continue;
+        // compute the physical line number
+        const lineNumber = i + 1;
+        // split the row into tokens
+        const tokens = tokenizeDataRow(lines[i]);
+        // require the row to match the header column count
+        if (tokens.length !== headers.length)
+            return createParseError(`Line ${lineNumber}: expected ${headers.length} columns, found ${tokens.length}.`, lineNumber);
+        // evaluate the series column
+        const seriesKey = tokens[seriesColumnIndex] ?? '';
+        // find the series index
+        let seriesValueIndex = seriesIndex[seriesKey];
+        // create a new series when the key is unseen
+        if (seriesValueIndex === undefined) {
+            // set the array index
+            seriesValueIndex = seriesIndex[seriesKey] = series.length;
+            // initialize the series
+            series.push({ eg: 0, points: [] });
+        }
+        // create a new point
+        const point: Record<string, number> = {};
+        // loop mapped columns
+        for (const column of mappedColumns) {
+            // read the token for the column
+            const token = tokens[column.index] ?? '';
+            // parse the token as a strict finite number
+            const value = Number(token);
+            // reject empty and non-finite numeric values
+            if (token.length === 0 || !Number.isFinite(value))
+                return createParseError(`Line ${lineNumber}: invalid number "${token}" in column "${column.label}".`, lineNumber);
+            // set the parsed field value
+            point[column.field] = value;
+        }
+        // add the point to the series
+        series[seriesValueIndex].points.push(point as unknown as Point);
+        // count the parsed point
+        pointCount++;
+    }
+    // reject files with no measurement rows
+    if (pointCount === 0)
+        return createParseError('No measurement data rows found.');
+    // create file
+    const file: File = {
+        name: name,
+        series: series,
+        measurementType: 'UNKNOWN',
+        measurementTypeLabel: 'Unknown',
+        egOffset: 0
+    };
+    // analyze and return the parsed file
+    return { file: fileAnalysis(file) };
+};
+
+// parse .utd file content and return only the file for backward compatibility
+export const fileParserService = function (name: string, text: string): File | undefined {
+    // return the file when parsing succeeds
+    return parseUtdFile(name, text).file;
 };
