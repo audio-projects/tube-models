@@ -1,72 +1,123 @@
 # Firebase Analytics Integration
 
-This document describes the Firebase Analytics integration in the TubeModels application.
+This document describes the Firebase Analytics integration in the TubeModels application, including how initialization is guarded and exactly what data is sent.
 
 ## Overview
 
-Firebase Analytics is integrated into the TubeModels application to track user behavior, app usage, and engagement metrics. The integration follows the official Firebase documentation for web applications.
+Firebase Analytics records product usage events in production builds. The integration is optional: it must never prevent the application from starting or a user action from completing.
 
-**Note:** Analytics is automatically disabled in development mode (`environment.production = false`). All analytics calls in development will log to the browser console instead with the prefix `[Analytics - Dev Mode]`.
+Analytics is disabled in development builds (`environment.production = false`). In development, `AnalyticsService` only logs calls to the browser console with the prefix `[Analytics - Dev Mode]`; it does not check browser support, resolve the Firebase Analytics provider, or send data.
+
+In production, analytics follows this path:
+
+1. `src/app/app.config.ts` registers `provideAnalytics(() => getAnalytics())` only when `environment.production` is true.
+2. `AnalyticsService` starts a background `isSupported()` check from `@angular/fire/analytics`.
+3. If the check resolves false, rejects, or the provider cannot initialize, analytics stays disabled and the application continues normally. Provider resolution is attempted only after support is confirmed, so an unsupported or blocked browser does not crash startup.
+4. If support is confirmed, the lazy `Analytics` provider is resolved. Events and user calls made before initialization finishes are queued and delivered in order once initialization completes; if analytics remains unavailable they become no-ops.
+5. SDK errors are caught and logged without propagating to the caller.
+
+`isSupported()` checks for browser-extension environments, enabled cookies, IndexedDB availability, and the ability to open IndexedDB in the current context. Private browsing modes or blocked storage can therefore disable analytics without affecting the app.
 
 ## Setup
 
-### 1. Firebase Console Configuration
+### Firebase Console configuration
 
-Before the analytics can work, you need to enable Google Analytics in your Firebase project:
+1. Go to [Firebase Console](https://console.firebase.google.com/).
+2. Select the project and enable **Google Analytics** under **Project Settings → Integrations** if it is not already enabled.
+3. Copy the web app **Measurement ID** (`G-XXXXXXXXXX`).
 
-1. Go to [Firebase Console](https://console.firebase.google.com/)
-2. Select your project: `audio-projects-9ccc3`
-3. Navigate to **Project Settings** (gear icon) → **Integrations** tab
-4. Enable **Google Analytics** if not already enabled
-5. Find your **Measurement ID** (format: `G-XXXXXXXXXX`)
+### Environment configuration
 
-### 2. Update Environment Configuration
+The Firebase web configuration lives in `src/environments/environment.ts` (development) and `src/environments/environment.prod.ts` (production). The web configuration is public client configuration, not a secret. `measurementId` is required for Analytics to work; the production build replaces `environment.ts` with `environment.prod.ts` via `angular.json`.
 
-Replace the placeholder `measurementId` in both environment files with your actual Measurement ID:
+Analytics remains disabled in development even when `measurementId` is present because `environment.production` is false.
 
-- `src/environments/environment.ts` (development)
-- `src/environments/environment.prod.ts` (production)
+### Dependencies
 
-```typescript
-firebase: {
-    // ... other config
-    measurementId: "G-YOUR_ACTUAL_MEASUREMENT_ID" // Replace this
-}
-```
-
-### 3. Dependencies
-
-Firebase Analytics is included in the `@angular/fire` package (v17.1.0) which is already installed. No additional npm packages are required.
+Firebase Analytics is provided by the existing `@angular/fire` and `firebase` dependencies. No additional package is required.
 
 ## Architecture
 
-### AnalyticsService
+### `AnalyticsService`
 
-The `AnalyticsService` (`src/app/services/analytics.service.ts`) is the central service for all analytics operations. It provides:
+`src/app/services/analytics.service.ts` is the only application code that calls Firebase Analytics. It exposes typed event helpers, user ID handling, and user property handling.
 
-- **Type-safe event logging methods** for common application events
-- **Error handling** to prevent analytics errors from affecting app functionality
-- **User identification** and property management
-- **Custom event logging** for flexible tracking
+The service obtains configuration and SDK functions through the `ANALYTICS_RUNTIME` injection token. The default factory binds:
 
-### App Configuration
+- `production: environment.production`;
+- Firebase `isSupported`;
+- Firebase `logEvent`, `setUserId`, and `setUserProperties`.
 
-Analytics is initialized in `app.config.ts` using Angular Fire providers:
+The token keeps the production gate in one place and allows unit tests to exercise production behavior without changing the compile-time environment.
+
+### App configuration
+
+`src/app/app.config.ts` provides AngularFire Analytics only in production:
 
 ```typescript
 import { provideAnalytics, getAnalytics } from '@angular/fire/analytics';
 
 providers: [
     // ... other providers
-    provideAnalytics(() => getAnalytics())
+    ...(environment.production ? [provideAnalytics(() => getAnalytics())] : [])
 ]
 ```
 
+The provider is lazy: it is resolved by `AnalyticsService` only after `isSupported()` resolves true. Do not inject `Analytics` directly in components or services, because that bypasses the support guard.
+
+## Logged data
+
+### Custom events currently sent
+
+These events have call sites in the application today:
+
+| Event | Parameters | Call site | Purpose |
+| --- | --- | --- | --- |
+| `tube_view` | `tube_id` | `TubeComponent.loadTube` in `src/app/components/tube.component.ts` | Count tube views; `tube_id` is the Firestore document ID |
+| `tube_upload` | `file_type`, `tube_type` | `TubeComponent.uploadFiles` and `TubeComponent.onUTracerFileImported` | Track file uploads and uTracer imports by extension and tube type |
+| `parameter_calculation` | `model_type`, `tube_type` | `TubeComponent` model calculation handlers | Track which model type is calculated |
+| `plot_generation` | `plot_type`, `tube_type` | `TubeComponent` plot handler | Track measurement plot types |
+| `tube_save` | `tube_id`, `is_update` | `TubeComponent.saveTube` | Track successful creates and updates |
+| `login` | `method` | `AuthService.signInWithGoogle` | Track successful sign-in method |
+| `sign_up` | `method` | `AuthService.signInWithGoogle` | Track successful new-account sign-up method |
+
+`tube_view` deliberately does **not** include `tube_name`. Tube names are user-supplied text and could contain personal or private information.
+
+### Service methods without current call sites
+
+`AnalyticsService` also provides these methods for future use. They are not called anywhere in the application today and therefore do not send data:
+
+| Method | Event | Parameters | Notes |
+| --- | --- | --- | --- |
+| `logTubeShare(tubeId)` | `tube_share` | `tube_id` | Public Firestore document ID only |
+| `logTubeSearch(resultsCount)` | `tube_search` | `results_count` | Deliberately excludes the raw search query |
+| `logOptimization(algorithmType, convergence, iterations)` | `optimization_complete` | `algorithm_type`, `convergence`, `iterations` | Algorithm outcome only |
+| `setUserProperties(properties)` | not an event | caller-provided properties | Do not pass personal data |
+
+### User ID
+
+When a user is signed in, `AuthService` calls `analyticsService.setUserId(user.uid)` with the Firebase Auth UID. The UID is a pseudonymous identifier linked to the user's Google account, not anonymous data. On sign-out, `AuthService` calls `setUserId(null)`, which clears the Analytics user ID so later events are not attributed to the previous account.
+
+### Automatically collected data
+
+Firebase Analytics and Google Analytics also collect data independently of the custom events above, including page views, session and engagement metrics, device/browser information, approximate location derived from IP address, and cookies or first-party identifiers used to distinguish sessions. See the Firebase and Google Analytics documentation for the complete current list. The application does not configure consent mode, disable automatic collection, or send measurement files, tube parameters, email addresses, or datasheet URLs to Analytics.
+
+### Contributor privacy rules
+
+When adding or changing analytics code:
+
+- do not send free-text search queries, tube names, comments, email addresses, display names, file contents, measurement values, datasheet URLs, or other user-supplied text;
+- use stable, low-cardinality identifiers such as model type, tube type, file extension, or the public Firestore `tube_id`;
+- add every new event and parameter to the table in this document and update the service tests;
+- keep the `environment.production` gate in place and keep production-only calls out of development;
+- update `docs/firebase-analytics-quick-start.md` when public examples change.
+
 ## Usage
 
-### Injecting the Service
+Inject the service through Angular dependency injection:
 
 ```typescript
+import { inject } from '@angular/core';
 import { AnalyticsService } from './services/analytics.service';
 
 export class MyComponent {
@@ -74,57 +125,21 @@ export class MyComponent {
 }
 ```
 
-### Tracking Common Events
+### Tracking common events
 
-#### Tube Viewing
 ```typescript
-this.analyticsService.logTubeView(tubeId, tubeName);
-```
-
-#### Tube Upload
-```typescript
+this.analyticsService.logTubeView(tubeId);
 this.analyticsService.logTubeUpload('.utd', 'triode');
-```
-
-#### Parameter Calculation
-```typescript
 this.analyticsService.logParameterCalculation('norman-koren-triode', 'triode');
-```
-
-#### Plot Generation
-```typescript
 this.analyticsService.logPlotGeneration('characteristic_curve', 'pentode');
-```
-
-#### Tube Save
-```typescript
 this.analyticsService.logTubeSave(tubeId, isUpdate);
-```
-
-#### Tube Sharing
-```typescript
-this.analyticsService.logTubeShare(tubeId);
-```
-
-#### Search Activity
-```typescript
-this.analyticsService.logTubeSearch(searchTerm, resultsCount);
-```
-
-#### Optimization Completion
-```typescript
+this.analyticsService.logTubeSearch(resultsCount);
 this.analyticsService.logOptimization('powell', true, 100);
-```
-
-#### Authentication
-```typescript
 this.analyticsService.logLogin('google');
 this.analyticsService.logSignUp('google');
 ```
 
-### Custom Events
-
-For events not covered by the predefined methods:
+### Custom events
 
 ```typescript
 this.analyticsService.logEvent('custom_event_name', {
@@ -133,196 +148,89 @@ this.analyticsService.logEvent('custom_event_name', {
 });
 ```
 
-### User Identification
+Custom events must follow the same privacy rules as built-in events.
 
-Set the user ID after authentication:
+### User identification
 
 ```typescript
 this.analyticsService.setUserId(user.uid);
+this.analyticsService.setUserId(null);
 ```
 
-Set user properties for segmentation:
+Setting `null` clears the current Analytics user ID. Avoid user properties that contain personal data:
 
 ```typescript
 this.analyticsService.setUserProperties({
-    userType: 'premium',
-    preferredTubeType: 'triode'
+    userType: 'premium'
 });
 ```
 
-## Integration Points
+## Development and debugging
 
-### Recommended Integration Locations
+### Development mode
 
-1. **TubeComponent** (`src/app/components/tube.component.ts`)
-   - Log `tube_view` when a tube is loaded
-   - Log `tube_save` when saving to Firebase
-   - Log `tube_upload` when file is uploaded
+`npm start` uses `environment.ts`, where `production` is `false`. In development:
 
-2. **TubePlotComponent** (`src/app/components/tube-plot.component.ts`)
-   - Log `plot_generation` when plots are rendered
+- `AnalyticsService` logs calls with `[Analytics - Dev Mode]` instead of sending them;
+- `isSupported()` is not called;
+- the Firebase Analytics provider is not registered and no data is sent.
 
-3. **NormanKoren*ModelParametersComponent**
-   - Log `parameter_calculation` when optimization starts
-   - Log `optimization_complete` when worker completes
+Example output:
 
-4. **TubesComponent** (`src/app/components/tubes.component.ts`)
-   - Log `tube_search` when filtering/searching tubes
-
-5. **AuthService** (`src/app/services/auth.service.ts`)
-   - Log `login` when user authenticates
-   - Call `setUserId()` after successful login
-
-6. **FirebaseTubeService** (`src/app/services/firebase-tube.service.ts`)
-   - Log `tube_share` when tubes are shared
-
-## Event Structure
-
-All custom events follow Firebase Analytics best practices:
-
-- **Event names**: lowercase with underscores (e.g., `tube_view`, `parameter_calculation`)
-- **Parameter names**: lowercase with underscores
-- **Limited parameters**: Keep parameter count reasonable (5-10 per event)
-- **Value types**: strings, numbers, booleans (avoid complex objects)
-
-## Automatically Tracked Events
-
-Firebase Analytics automatically tracks these events without additional code:
-
-- `page_view` - Page navigation
-- `first_visit` - User's first visit
-- `session_start` - Beginning of user session
-- `user_engagement` - User engagement metrics
-
-## Debugging
-
-### Development Mode (Automatic)
-
-**Analytics is automatically disabled in development** (`npm start`). When running locally:
-
-- All analytics calls will log to the browser console with prefix: `[Analytics - Dev Mode]`
-- No data is sent to Firebase Analytics
-- You can verify events are being triggered without polluting production data
-- Example console output:
-  ```
-  [Analytics - Dev Mode] tube_view {tube_id: "abc123", tube_name: "ECC83"}
-  [Analytics - Dev Mode] setUserId: user_xyz
-  ```
-
-This allows you to develop and test without affecting your analytics data.
-
-### Production Mode
-
-To test analytics in production mode locally, temporarily change `environment.ts`:
-
-```typescript
-export const environment = {
-    production: true, // Change to true for testing
-    firebase: { ... }
-};
+```text
+[Analytics - Dev Mode] tube_view {tube_id: "abc123"}
+[Analytics - Dev Mode] setUserId: user_xyz
 ```
 
-Then use the methods below to verify events are being sent.
+### Production mode
 
-### Enable Debug Mode
+The production build (`npm run build`) uses `environment.prod.ts`. To test production behavior locally, temporarily set `production: true` in `environment.ts`, but do not commit that change. If the browser blocks cookies or IndexedDB, analytics should quietly stay disabled while the app remains usable.
 
-To test analytics events during production or deployed environments:
+### DebugView
 
-1. Install the [Google Analytics Debugger](https://chrome.google.com/webstore/detail/google-analytics-debugger) Chrome extension
-2. Enable the extension
-3. Open Chrome DevTools Console
-4. Events will be logged in the console
+Use the Chrome Google Analytics Debugger extension or open DevTools to confirm events. Events can also be inspected in Firebase Console → Analytics → DebugView. Standard reports may take up to 24 hours to update.
 
-Alternatively, add this to your browser console:
-```javascript
-window['ga-disable-G-YOUR_MEASUREMENT_ID'] = false;
-```
+## Privacy and compliance
 
-### Firebase Console
-
-View analytics data in real-time:
-
-1. Go to Firebase Console → Analytics → DebugView
-2. Events appear within minutes in debug mode
-3. Standard events appear in reports within 24 hours
-
-## Privacy and Compliance
-
-### Data Collection
-
-The analytics implementation collects:
-- User interactions (events)
-- Page views
-- User properties (when explicitly set)
-- Tube IDs and names (non-personal)
-- Model types and algorithms used
-
-### User Privacy
-
-- No personally identifiable information (PII) is collected in custom events
-- User IDs are Firebase Auth UIDs (anonymized)
-- IP anonymization is enabled by default in Firebase Analytics
-
-### GDPR/Privacy Compliance
-
-Consider adding:
-1. Cookie consent banner if required by your jurisdiction
-2. Privacy policy explaining analytics data collection
-3. Opt-out mechanism for users who don't want to be tracked
-
-Example opt-out:
-```typescript
-// Disable analytics for this user
-import { setAnalyticsCollectionEnabled } from '@angular/fire/analytics';
-
-setAnalyticsCollectionEnabled(this.analytics, false);
-```
+- **Data sent to Google:** the custom events listed above, the Firebase Auth UID when signed in, and automatically collected Google Analytics data described in the section above.
+- **Data not sent:** free-text search queries, tube names, user comments, email addresses, display names, uploaded file contents, tube measurement data, datasheet URLs, and user properties (none are currently set).
+- **Public tube IDs:** `tube_id` is a Firestore document ID. Tube documents, including their `owner` field, are publicly readable according to `firestore.rules` and `docs/firestore-security.md`, so a tube ID is public data rather than a private identifier. Combining it with the user ID can link a user to a tube they created; this is documented here for transparency.
+- **Retention and consent:** the application does not currently show a cookie/consent banner, does not expose an analytics opt-out control, and does not configure consent mode or retention in code. Those are product/legal decisions configured in Google Analytics or added as a future feature; this document does not claim legal compliance.
+- **Opt-out behavior:** users can block Analytics with browser cookie/storage controls, private browsing, or tracker blockers. Calling `setAnalyticsCollectionEnabled(analytics, false)` from `@angular/fire/analytics` is possible only where an Analytics instance exists and is not currently wired into the UI.
 
 ## Testing
 
-Unit tests for the AnalyticsService are in `analytics.service.spec.ts`. Run tests with:
+Unit tests for `AnalyticsService` live in `src/app/services/analytics.service.spec.ts`. They cover:
+
+- development console logging without provider initialization;
+- production initialization when `isSupported()` is false, rejected, or the provider fails;
+- lazy provider resolution and event/user method delegation;
+- queued calls, SDK error handling, user ID clearing on sign-out, and payloads without tube names or search terms.
+
+Run the unit tests with:
 
 ```bash
-npm test
+npm test -- --watch=false --browsers=ChromeHeadlessCI
 ```
+
+## Troubleshooting
+
+### Events not appearing
+
+1. Confirm the build is production (`environment.production` must be true) and the Measurement ID is configured.
+2. Confirm Google Analytics is enabled in the Firebase project.
+3. Check that the browser allows cookies and IndexedDB; `isSupported()` returns false in unsupported or blocked contexts, and analytics is intentionally disabled then.
+4. Check the browser console for initialization or SDK errors; analytics errors are logged but never break the app.
+5. Use DebugView and wait up to 24 hours for standard reports.
+
+### Missing Measurement ID
+
+If Firebase reports a missing `measurementId`, add the web app Measurement ID to both environment files. The registration remains production-only.
 
 ## Resources
 
 - [Firebase Analytics Documentation](https://firebase.google.com/docs/analytics)
 - [Firebase Web Get Started](https://firebase.google.com/docs/analytics/get-started?platform=web)
-- [Angular Fire Analytics Guide](https://github.com/angular/angularfire/blob/master/docs/analytics/getting-started.md)
+- [AngularFire Analytics Guide](https://github.com/angular/angularfire/blob/master/docs/analytics/getting-started.md)
 - [Google Analytics Events Reference](https://support.google.com/analytics/answer/9267735)
-
-## Troubleshooting
-
-### Events Not Appearing
-
-1. **Check measurementId**: Ensure it's correctly set in environment files
-2. **Verify Firebase Console**: Confirm Analytics is enabled
-3. **Check browser console**: Look for Analytics initialization errors
-4. **Use DebugView**: Enable debug mode to see real-time events
-5. **Wait for data**: Standard events can take up to 24 hours to appear
-
-### Build Errors
-
-If you see TypeScript errors about Analytics types:
-```bash
-npm install --save-dev @angular/fire
-```
-
-### Missing measurementId
-
-Error: `Analytics: missing required field 'measurementId'`
-
-**Solution**: Add the `measurementId` field to your Firebase config in environment files.
-
-## Future Enhancements
-
-Potential improvements:
-
-1. **E-commerce tracking**: Track tube "purchases" or premium features
-2. **User segmentation**: Create audiences based on tube preferences
-3. **A/B testing**: Use Firebase Remote Config with Analytics audiences
-4. **Funnel analysis**: Track user journey from upload → optimization → save
-5. **Performance monitoring**: Integrate Firebase Performance Monitoring
-6. **Error tracking**: Link Analytics with Crashlytics for web errors
+- [Firestore Security Documentation](firestore-security.md)

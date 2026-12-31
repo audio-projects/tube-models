@@ -15,6 +15,7 @@ export const appConfig: ApplicationConfig = {
         provideFirebaseApp(() => initializeApp(environment.firebase)),
         provideFirestore(() => getFirestore()),
         provideAuth(() => getAuth()),
-        provideAnalytics(() => getAnalytics())
+        // register analytics only in production and resolve it lazily after the support check
+        ...(environment.production ? [provideAnalytics(() => getAnalytics())] : [])
     ],
 };

@@ -146,7 +146,7 @@ export class TubeComponent implements OnInit, AfterViewInit, OnDestroy {
                         // set default tab based on files
                         this.setDefaultTab(tube);
                         // track tube view event
-                        this.analyticsService.logTubeView(tube.id || tubeId, tube.name);
+                        this.analyticsService.logTubeView(tube.id || tubeId);
                         // update view after async load
                         this.cdr.markForCheck();
                     }
